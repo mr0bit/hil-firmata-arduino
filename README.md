@@ -1,5 +1,9 @@
 # DUE//TWIN — Arduino HIL Web Serial & StandardFirmata Workbench
 
+> **[🚀 Try the Live Interactive Demo → https://mr0bit.github.io/hil-firmata-arduino/](https://mr0bit.github.io/hil-firmata-arduino/)**
+>
+> Opens directly in **Demo Mode** with simulated live analog waves (`A0–A3`), PWM/DAC/GPIO controls, and instant switching between **Arduino Due**, **Arduino Mega 2560**, and **Arduino Uno R3**—no hardware or installation required. *(In Chrome/Edge over HTTPS, you can also connect a local board already running StandardFirmata!)*
+
 A real-time Hardware-in-the-Loop (HIL) single-page web application and local flashing server built with **React, TypeScript, Tailwind CSS, Lucide Icons, Web Serial (`navigator.serial`), and StandardFirmata v2.5+**.
 
 Designed in a **Flat Vector Skeuomorphism (2D Orthographic Digital Twin)** style inspired by Tinkercad Circuits and Wokwi, **DUE//TWIN** lets you inspect, control, plot, and flash **Arduino Due**, **Arduino Mega 2560**, and **Arduino Uno R3** boards directly from Chrome, Edge, or Opera.
