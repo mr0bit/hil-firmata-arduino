@@ -120,20 +120,17 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const step1Checklist = [
     {
       text: 'Compatible Browser (Chrome, Edge, or Opera)',
-      done: step1Verified || serialSupported,
-      strictDone: step1Verified,
+      done: step1Verified || !browserWarn,
       warn: !step1Verified && browserWarn,
     },
     {
       text: 'Arduino Due plugged into Programming USB port',
       done: step1Verified,
-      strictDone: step1Verified,
       warn: false,
     },
     {
       text: 'Data-capable Micro-USB cable detected',
       done: step1Verified,
-      strictDone: step1Verified,
       warn: false,
     },
   ];
@@ -255,14 +252,14 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                       <li
                         key={idx}
                         className={`flex items-start gap-2.5 text-xs transition-all duration-200 ${
-                          item.strictDone
+                          item.done
                             ? 'font-semibold text-slate-900'
                             : item.warn
                               ? 'font-medium text-amber-900'
                               : 'text-slate-400'
                         }`}
                       >
-                        {item.strictDone ? (
+                        {item.done ? (
                           <span className="mt-0.5 w-4 h-4 rounded-full bg-[#10B981] text-white inline-flex items-center justify-center shrink-0">
                             <Check className="w-2.5 h-2.5 stroke-[3]" />
                           </span>
