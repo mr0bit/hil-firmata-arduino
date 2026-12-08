@@ -157,8 +157,11 @@ export const ArduinoBoard: React.FC<ArduinoBoardProps> = ({
             <rect x="44" y="106" width="84" height="72" rx="4" fill="#CBD5E1" stroke="#64748B" strokeWidth="1.6" />
             <rect x="48" y="116" width="22" height="52" rx="2" fill="#334155" />
             <line x1="108" y1="112" x2="108" y2="172" stroke="#94A3B8" strokeWidth="1.5" />
-            <text x="88" y="192" fontSize="8.5" fontWeight="700" fill="#E2E8F0" textAnchor="middle" fontFamily="JetBrains Mono, monospace">
-              USB TYPE-B
+            <text x="134" y="140" fontSize="8.5" fontWeight="700" fill="#E2E8F0" fontFamily="JetBrains Mono, monospace">
+              USB
+            </text>
+            <text x="134" y="152" fontSize="8" fill="#94A3B8" fontFamily="JetBrains Mono, monospace">
+              TYPE-B
             </text>
           </g>
 
@@ -328,17 +331,17 @@ export const ArduinoBoard: React.FC<ArduinoBoardProps> = ({
 
           {/* Branding */}
           <g fill="#FFFFFF" fontFamily="JetBrains Mono, monospace">
-            <text x="275" y="218" fontSize="18" fontWeight="700" letterSpacing="1.5" opacity="0.92">
+            <text x={isDue ? 275 : 246} y="218" fontSize="18" fontWeight="700" letterSpacing="1.5" opacity="0.92">
               ARDUINO
             </text>
-            <text x="275" y="244" fontSize="24" fontWeight="700" letterSpacing="1.8">
+            <text x={isDue ? 275 : 246} y="244" fontSize={isDue ? 24 : 21} fontWeight="700" letterSpacing="1.4">
               {isDue ? 'DUE' : 'MEGA 2560'}
             </text>
-            <text x="275" y="262" fontSize="9.2" fill="#BAE6FD" letterSpacing="0.7">
+            <text x={isDue ? 275 : 246} y="262" fontSize="8.5" fill="#BAE6FD" letterSpacing="0.5">
               {spec.mcuLabel}
             </text>
             <rect
-              x="275"
+              x={isDue ? 275 : 246}
               y="272"
               width={isDue ? 102 : 112}
               height="16"
@@ -349,7 +352,7 @@ export const ArduinoBoard: React.FC<ArduinoBoardProps> = ({
               opacity="0.9"
             />
             <text
-              x={isDue ? 326 : 331}
+              x={isDue ? 326 : 302}
               y="283"
               fontSize="8.5"
               textAnchor="middle"
@@ -391,8 +394,11 @@ export const ArduinoBoard: React.FC<ArduinoBoardProps> = ({
               <rect x="44" y="116" width="84" height="72" rx="4" fill="#CBD5E1" stroke="#64748B" strokeWidth="1.6" />
               <rect x="48" y="126" width="22" height="52" rx="2" fill="#334155" />
               <line x1="108" y1="122" x2="108" y2="182" stroke="#94A3B8" strokeWidth="1.5" />
-              <text x="88" y="202" fontSize="8.5" fontWeight="700" fill="#E2E8F0" textAnchor="middle" fontFamily="JetBrains Mono, monospace">
-                USB TYPE-B
+              <text x="134" y="146" fontSize="8.5" fontWeight="700" fill="#E2E8F0" fontFamily="JetBrains Mono, monospace">
+                USB
+              </text>
+              <text x="134" y="158" fontSize="8" fill="#94A3B8" fontFamily="JetBrains Mono, monospace">
+                TYPE-B
               </text>
             </g>
           )}
@@ -538,7 +544,7 @@ export const ArduinoBoard: React.FC<ArduinoBoardProps> = ({
             <rect x="208" y="40" width="240" height="24" rx="2" />
             <rect x="462" y="40" width="192" height="24" rx="2" />
             <rect x="668" y="40" width="192" height="24" rx="2" />
-            <rect x="876" y="64" width="48" height="415" rx="2" />
+            <rect x="866" y="64" width="48" height="415" rx="2" />
             <rect x="256" y="474" width="168" height="24" rx="2" />
             <rect x="444" y="474" width="192" height="24" rx="2" />
             <rect x="646" y="474" width="192" height="24" rx="2" />
@@ -721,17 +727,17 @@ export const ArduinoBoard: React.FC<ArduinoBoardProps> = ({
                 pointerEvents="none"
                 transform={`translate(${pin.x}, ${pin.group.startsWith('TOP') ? pin.y - 19 : pin.y + 19})`}
               >
-                <rect x="-17" y="-7" width="34" height="14" rx="4" fill="#0F172A" stroke="#F59E0B" strokeWidth="0.9" />
+                <rect x="-11.5" y="-6.5" width="23" height="13" rx="3" fill="#0F172A" stroke="#F59E0B" strokeWidth="0.8" />
                 <text
                   x="0"
-                  y="3"
-                  fontSize="7.2"
+                  y="2.5"
+                  fontSize="5.8"
                   fontWeight="700"
                   fontFamily="JetBrains Mono, monospace"
                   fill="#FDE68A"
                   textAnchor="middle"
                 >
-                  {voltageBadge}
+                  {voltageBadge.replace(/(\.\d)\dV$/, '$1V')}
                 </text>
               </g>
             )}

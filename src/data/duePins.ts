@@ -45,8 +45,8 @@ const rightStartY = 76;
 const rightPitchY = 23;
 
 rightDouble.push(
-  { id: 'R_5V_1', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 888, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
-  { id: 'R_5V_2', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 912, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
+  { id: 'R_5V_1', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 878, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
+  { id: 'R_5V_2', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 902, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
 );
 
 for (let i = 0; i < 16; i++) {
@@ -54,15 +54,15 @@ for (let i = 0; i < 16; i++) {
   const oddPin = 23 + i * 2;
   const y = rightStartY + (i + 1) * rightPitchY;
   rightDouble.push(
-    { id: `D${evenPin}`, label: `${evenPin}`, displayName: `D${evenPin}`, altRole: `Digital I/O · PIO`, firmataPin: evenPin, capabilities: digitalCaps, x: 888, y, group: 'RIGHT_DOUBLE', labelSide: 'left' },
-    { id: `D${oddPin}`, label: `${oddPin}`, displayName: `D${oddPin}`, altRole: `Digital I/O · PIO`, firmataPin: oddPin, capabilities: digitalCaps, x: 912, y, group: 'RIGHT_DOUBLE', labelSide: 'right' }
+    { id: `D${evenPin}`, label: `${evenPin}`, displayName: `D${evenPin}`, altRole: `Digital I/O · PIO`, firmataPin: evenPin, capabilities: digitalCaps, x: 878, y, group: 'RIGHT_DOUBLE', labelSide: 'left' },
+    { id: `D${oddPin}`, label: `${oddPin}`, displayName: `D${oddPin}`, altRole: `Digital I/O · PIO`, firmataPin: oddPin, capabilities: digitalCaps, x: 902, y, group: 'RIGHT_DOUBLE', labelSide: 'right' }
   );
 }
 
 const lastRowY = rightStartY + 17 * rightPitchY;
 rightDouble.push(
-  { id: 'R_GND_1', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 888, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
-  { id: 'R_GND_2', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 912, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
+  { id: 'R_GND_1', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 878, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
+  { id: 'R_GND_2', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 902, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
 );
 
 // Bottom Header Row (Left to Right)

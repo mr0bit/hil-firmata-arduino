@@ -47,8 +47,8 @@ const rightPitchY = 23;
 const megaPwmSet = new Set([44, 45, 46]);
 
 rightDouble.push(
-  { id: 'R_5V_1', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 888, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
-  { id: 'R_5V_2', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 912, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
+  { id: 'R_5V_1', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 878, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
+  { id: 'R_5V_2', label: '5V', displayName: '5V (Header)', altRole: '5.0V Regulated Rail', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '+5.0V Regulated Output', x: 902, y: rightStartY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
 );
 
 for (let i = 0; i < 16; i++) {
@@ -63,7 +63,7 @@ for (let i = 0; i < 16; i++) {
       altRole: megaPwmSet.has(evenPin) ? 'PWM · Timer5' : evenPin === 50 ? 'SPI MISO' : evenPin === 52 ? 'SPI SCK' : 'Digital I/O',
       firmataPin: evenPin,
       capabilities: megaPwmSet.has(evenPin) ? pwmCaps : evenPin >= 50 ? ['DIGITAL', 'SPI'] : digitalCaps,
-      x: 888,
+      x: 878,
       y,
       group: 'RIGHT_DOUBLE',
       labelSide: 'left',
@@ -75,7 +75,7 @@ for (let i = 0; i < 16; i++) {
       altRole: megaPwmSet.has(oddPin) ? 'PWM · Timer5' : oddPin === 51 ? 'SPI MOSI' : oddPin === 53 ? 'SPI SS' : 'Digital I/O',
       firmataPin: oddPin,
       capabilities: megaPwmSet.has(oddPin) ? pwmCaps : oddPin >= 50 ? ['DIGITAL', 'SPI'] : digitalCaps,
-      x: 912,
+      x: 902,
       y,
       group: 'RIGHT_DOUBLE',
       labelSide: 'right',
@@ -85,8 +85,8 @@ for (let i = 0; i < 16; i++) {
 
 const lastRowY = rightStartY + 17 * rightPitchY;
 rightDouble.push(
-  { id: 'R_GND_1', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 888, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
-  { id: 'R_GND_2', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 912, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
+  { id: 'R_GND_1', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 878, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'left' },
+  { id: 'R_GND_2', label: 'GND', displayName: 'GND (Header)', altRole: 'Ground Reference', firmataPin: null, capabilities: ['POWER'], isPower: true, powerNote: '0.0V Ground', x: 902, y: lastRowY, group: 'RIGHT_DOUBLE', labelSide: 'right' }
 );
 
 const bottomPower: DuePinDef[] = [
