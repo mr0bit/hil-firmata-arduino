@@ -1,4 +1,4 @@
-import { PinMode } from '../types/due';
+import { BoardId, PinMode } from '../types/due';
 import {
   encodeAnalogMappingQuery,
   encodeAnalogWrite,
@@ -25,9 +25,20 @@ export interface SerialClientCallbacks {
 }
 
 export type HandshakeOutcome =
-  | { outcome: 'CONNECTED'; portLabel: string }
-  | { outcome: 'NO_FIRMATA'; portLabel: string }
+  | { outcome: 'CONNECTED'; portLabel: string; detectedBoardId?: BoardId | null }
+  | { outcome: 'NO_FIRMATA'; portLabel: string; detectedBoardId?: BoardId | null }
   | { outcome: 'DISCONNECTED'; reason?: string };
+
+export function detectBoardIdFromPort(port: SerialPort): BoardId | null {
+  const info = port.getInfo();
+  const vid = info.usbVendorId;
+  const pid = info.usbProductId;
+  if (vid !== 0x2341 && vid !== 0x2a03) return null;
+  if (pid === 0x003d || pid === 0x003e) return 'due';
+  if (pid === 0x0010 || pid === 0x0042) return 'mega';
+  if (pid === 0x0043 || pid === 0x0001 || pid === 0x0243) return 'uno';
+  return null;
+}
 
 export function describeUsbPort(port: SerialPort): string {
   const info = port.getInfo();
@@ -38,6 +49,12 @@ export function describeUsbPort(port: SerialPort): string {
   }
   if ((vid === 0x2341 || vid === 0x2a03) && pid === 0x003e) {
     return 'Native USB';
+  }
+  if ((vid === 0x2341 || vid === 0x2a03) && (pid === 0x0010 || pid === 0x0042)) {
+    return 'Mega 2560 USB';
+  }
+  if ((vid === 0x2341 || vid === 0x2a03) && (pid === 0x0043 || pid === 0x0001 || pid === 0x0243)) {
+    return 'Uno R3 USB';
   }
   if (vid !== undefined && pid !== undefined) {
     return `USB ${vid.toString(16).padStart(4, '0')}:${pid.toString(16).padStart(4, '0')}`;
@@ -155,18 +172,19 @@ export class FirmataSerialClient {
       }, 1500);
 
       const ok = await handshakePromise;
+      const detectedBoardId = detectBoardIdFromPort(targetPort);
       if (ok) {
-        return { outcome: 'CONNECTED', portLabel };
+        return { outcome: 'CONNECTED', portLabel, detectedBoardId };
       }
 
       this.callbacks.onLog(
         'ERR',
         'Firmata REPORT_VERSION (0xF9) handshake timed out. Board requires StandardFirmata v2.5+.'
       );
-      // Release port so server-side bossac can flash immediately
+      // Release port so server-side flasher can upload immediately
       await this.closeInternal(true);
       this.callbacks.onStatusChange('offline');
-      return { outcome: 'NO_FIRMATA', portLabel };
+      return { outcome: 'NO_FIRMATA', portLabel, detectedBoardId };
     } catch (err) {
       const error = err as Error;
       this.callbacks.onLog('ERR', `Failed to open serial port: ${error.message}`);

@@ -1,7 +1,10 @@
+export type BoardId = 'due' | 'mega' | 'uno';
+
 export type PinCapability =
   | 'DIGITAL'
   | 'PWM'
   | '12-BIT ADC'
+  | '10-BIT ADC'
   | '12-BIT DAC'
   | 'UART'
   | 'I2C'
@@ -39,7 +42,7 @@ export interface DuePinDef {
   altRole?: string;
   /** Firmata digital pin index (0..71), or null for non-controllable power/reset pins */
   firmataPin: number | null;
-  /** Firmata analog channel (0..11) for A0..A11 */
+  /** Firmata analog channel (0..15) for A0..A15 */
   analogChannel?: number;
   /** Hardware capabilities */
   capabilities: PinCapability[];
@@ -47,7 +50,7 @@ export interface DuePinDef {
   isPower?: boolean;
   /** Power voltage description if power pin */
   powerNote?: string;
-  /** SVG coordinates in viewBox="0 0 1020 540" */
+  /** SVG coordinates in board viewBox */
   x: number;
   y: number;
   /** Header grouping */
@@ -58,7 +61,7 @@ export interface DuePinDef {
 
 export interface PinRuntimeState {
   mode: PinMode;
-  /** Digital: 0 or 1; PWM: 0..255; DAC: 0..4095; Analog: 0..4095 */
+  /** Digital: 0 or 1; PWM: 0..255; DAC: 0..4095; Analog: 0..maxAdc */
   value: number;
   /** Rolling history (last 60 samples) for analog/digital plotting */
   history: number[];
@@ -78,6 +81,7 @@ export type WizardState = 'UNSUPPORTED_BROWSER' | 'DISCONNECTED' | 'NO_FIRMATA' 
 export interface ServerPortInfo {
   address: string;
   label: string;
+  boardId: BoardId | null;
   boardName: string;
   fqbn: string;
   vid: string;
@@ -89,6 +93,7 @@ export interface ServerPortInfo {
 export interface ServerBoardCheckResult {
   ok: boolean;
   error?: string;
+  detectedBoardId: BoardId | null;
   hasProgrammingPort: boolean;
   hasNativePort: boolean;
   recommendedPort: ServerPortInfo | null;

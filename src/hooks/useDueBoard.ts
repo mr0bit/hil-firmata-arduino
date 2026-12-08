@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ARDUINO_DUE_PINS,
-  PIN_BY_ANALOG_CHANNEL,
-  PIN_BY_FIRMATA,
-  PIN_BY_ID,
-} from '../data/duePins';
+import { BOARD_SPECS, BoardSpec } from '../data/boards';
 import { ParsedFirmataEvent } from '../firmata/protocol';
 import { FirmataSerialClient } from '../firmata/serialClient';
 import {
+  BoardId,
   ConnectionStatus,
   ConsoleDirection,
   ConsoleEntry,
@@ -21,9 +17,9 @@ import {
 const MAX_HISTORY = 60;
 const MAX_LOGS = 250;
 
-function createInitialPinStates(): Record<string, PinRuntimeState> {
+function createInitialPinStatesForBoard(spec: BoardSpec, withDemoSeeds = false): Record<string, PinRuntimeState> {
   const states: Record<string, PinRuntimeState> = {};
-  for (const pin of ARDUINO_DUE_PINS) {
+  for (const pin of spec.pins) {
     if (pin.firmataPin !== null) {
       states[pin.id] = {
         mode: 'UNCONFIGURED',
@@ -32,6 +28,19 @@ function createInitialPinStates(): Record<string, PinRuntimeState> {
         edgeCount: 0,
         dacSineEnabled: false,
       };
+    }
+  }
+  if (withDemoSeeds) {
+    for (const id of ['A0', 'A1', 'A2', 'A3']) {
+      if (states[id]) {
+        states[id] = { ...states[id], mode: 'ANALOG', history: [], minRaw: undefined, maxRaw: undefined };
+      }
+    }
+    if (spec.id === 'uno') {
+      if (states.D11) states.D11 = { ...states.D11, mode: 'PWM', value: 128 };
+      if (states.D13) states.D13 = { ...states.D13, mode: 'OUTPUT', value: 1 };
+    } else if (states.D13) {
+      states.D13 = { ...states.D13, mode: 'PWM', value: 128 };
     }
   }
   return states;
@@ -57,7 +66,13 @@ export function isWebSerialSupported(): boolean {
 
 export function useDueBoard() {
   const serialSupported = isWebSerialSupported();
-  const [pinStates, setPinStates] = useState<Record<string, PinRuntimeState>>(createInitialPinStates);
+  const [boardId, setBoardId] = useState<BoardId>('due');
+  const [autoDetectedBoardId, setAutoDetectedBoardId] = useState<BoardId | null>(null);
+  const boardSpec = BOARD_SPECS[boardId];
+
+  const [pinStates, setPinStates] = useState<Record<string, PinRuntimeState>>(() =>
+    createInitialPinStatesForBoard(BOARD_SPECS.due)
+  );
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<string[]>([]);
   const [baudRate, setBaudRate] = useState<number>(57600);
@@ -66,7 +81,6 @@ export function useDueBoard() {
   const [firmwareLabel, setFirmwareLabel] = useState<string>('StandardFirmata');
   const [demoMode, setDemoMode] = useState<boolean>(false);
 
-  // 4-state connection & setup wizard state machine
   const [wizardState, setWizardState] = useState<WizardState>(
     serialSupported ? 'DISCONNECTED' : 'UNSUPPORTED_BROWSER'
   );
@@ -82,7 +96,7 @@ export function useDueBoard() {
       id: 'init-1',
       timestamp: nowTimeStr(),
       direction: 'SYS',
-      message: 'DUE//TWIN ready. Connect an Arduino Due running StandardFirmata v2.5+ or enable Demo Mode.',
+      message: 'DUE//TWIN ready. Connect an Arduino Due, Mega 2560, or Uno R3 running StandardFirmata v2.5+ or enable Demo Mode.',
     },
   ]);
 
@@ -95,6 +109,10 @@ export function useDueBoard() {
   const pulseTimersRef = useRef<Record<string, number>>({});
   const pinStatesRef = useRef(pinStates);
   pinStatesRef.current = pinStates;
+  const boardSpecRef = useRef(boardSpec);
+  boardSpecRef.current = boardSpec;
+  const demoModeRef = useRef(demoMode);
+  demoModeRef.current = demoMode;
   const initRanRef = useRef(false);
 
   const appendLog = useCallback((direction: ConsoleDirection, message: string, hex?: string) => {
@@ -111,6 +129,29 @@ export function useDueBoard() {
     });
   }, []);
 
+  const switchBoardInternal = useCallback(
+    (nextBoardId: BoardId, reason?: string) => {
+      const nextSpec = BOARD_SPECS[nextBoardId];
+      if (boardSpecRef.current.id === nextBoardId) return;
+      boardSpecRef.current = nextSpec;
+      setBoardId(nextBoardId);
+      setPinStates(createInitialPinStatesForBoard(nextSpec, demoModeRef.current));
+      setSelectedPinId((prev) => (prev && nextSpec.pinById.has(prev) ? prev : demoModeRef.current ? 'A0' : null));
+      setWatchlist((prev) => prev.filter((id) => nextSpec.pinById.has(id)));
+      if (reason) {
+        appendLog('SYS', reason);
+      }
+    },
+    [appendLog]
+  );
+
+  const selectBoard = useCallback(
+    (nextBoardId: BoardId) => {
+      switchBoardInternal(nextBoardId, `Switched board view to ${BOARD_SPECS[nextBoardId].name}.`);
+    },
+    [switchBoardInternal]
+  );
+
   const flashTx = useCallback(() => {
     setTxActive(true);
     if (txTimerRef.current !== null) window.clearTimeout(txTimerRef.current);
@@ -123,47 +164,72 @@ export function useDueBoard() {
     rxTimerRef.current = window.setTimeout(() => setRxActive(false), 110);
   }, []);
 
-  const handleFirmataEvent = useCallback((ev: ParsedFirmataEvent) => {
-    if (ev.type === 'analog') {
-      const pin = PIN_BY_ANALOG_CHANNEL.get(ev.channel);
-      if (!pin) return;
-      const raw12 = ev.value > 1023 ? Math.min(4095, ev.value) : Math.round((ev.value / 1023) * 4095);
-      setPinStates((prev) => {
-        const curr = prev[pin.id];
-        if (!curr || curr.mode !== 'ANALOG') return prev;
-        const history = [...curr.history, raw12].slice(-MAX_HISTORY);
-        const minRaw = curr.minRaw === undefined ? raw12 : Math.min(curr.minRaw, raw12);
-        const maxRaw = curr.maxRaw === undefined ? raw12 : Math.max(curr.maxRaw, raw12);
-        return {
-          ...prev,
-          [pin.id]: { ...curr, value: raw12, history, minRaw, maxRaw },
-        };
-      });
-    } else if (ev.type === 'digital') {
-      setPinStates((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (let bit = 0; bit < 8; bit++) {
-          const firmataPin = ev.port * 8 + bit;
-          const pin = PIN_BY_FIRMATA.get(firmataPin);
-          if (!pin) continue;
-          const curr = next[pin.id];
-          if (!curr || (curr.mode !== 'INPUT' && curr.mode !== 'INPUT_PULLUP')) continue;
-          const bitVal = (ev.mask >> bit) & 1;
-          if (curr.value !== bitVal) {
-            changed = true;
-            next[pin.id] = {
-              ...curr,
-              value: bitVal,
-              edgeCount: curr.edgeCount + 1,
-              history: [...curr.history, bitVal].slice(-MAX_HISTORY),
-            };
-          }
+  const handleFirmataEvent = useCallback(
+    (ev: ParsedFirmataEvent) => {
+      if (ev.type === 'analogMapping') {
+        const count = ev.mapping.size;
+        const inferred: BoardId | null =
+          count >= 14 ? 'mega' : count === 12 ? 'due' : count === 6 ? 'uno' : null;
+        if (inferred) {
+          setAutoDetectedBoardId(inferred);
+          switchBoardInternal(
+            inferred,
+            `Auto-detected ${BOARD_SPECS[inferred].name} from Firmata analog mapping (${count} channels).`
+          );
         }
-        return changed ? next : prev;
-      });
-    }
-  }, []);
+        return;
+      }
+
+      const spec = boardSpecRef.current;
+
+      if (ev.type === 'analog') {
+        const pin = spec.pinByAnalogChannel.get(ev.channel);
+        if (!pin) return;
+        const raw =
+          spec.maxAdc === 4095
+            ? ev.value > 1023
+              ? Math.min(4095, ev.value)
+              : Math.round((ev.value / 1023) * 4095)
+            : Math.min(1023, ev.value);
+
+        setPinStates((prev) => {
+          const curr = prev[pin.id];
+          if (!curr || curr.mode !== 'ANALOG') return prev;
+          const history = [...curr.history, raw].slice(-MAX_HISTORY);
+          const minRaw = curr.minRaw === undefined ? raw : Math.min(curr.minRaw, raw);
+          const maxRaw = curr.maxRaw === undefined ? raw : Math.max(curr.maxRaw, raw);
+          return {
+            ...prev,
+            [pin.id]: { ...curr, value: raw, history, minRaw, maxRaw },
+          };
+        });
+      } else if (ev.type === 'digital') {
+        setPinStates((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (let bit = 0; bit < 8; bit++) {
+            const firmataPin = ev.port * 8 + bit;
+            const pin = spec.pinByFirmata.get(firmataPin);
+            if (!pin) continue;
+            const curr = next[pin.id];
+            if (!curr || (curr.mode !== 'INPUT' && curr.mode !== 'INPUT_PULLUP')) continue;
+            const bitVal = (ev.mask >> bit) & 1;
+            if (curr.value !== bitVal) {
+              changed = true;
+              next[pin.id] = {
+                ...curr,
+                value: bitVal,
+                edgeCount: curr.edgeCount + 1,
+                history: [...curr.history, bitVal].slice(-MAX_HISTORY),
+              };
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+    },
+    [switchBoardInternal]
+  );
 
   const client = useMemo(
     () =>
@@ -197,25 +263,31 @@ export function useDueBoard() {
     try {
       const res = await fetch('/api/board/check', { cache: 'no-store' });
       const data = (await res.json()) as ServerBoardCheckResult;
-      if (data.recommendedPort) {
-        setDetectedServerPort(data.recommendedPort);
+      setDetectedServerPort(data.recommendedPort ?? null);
+      if (data.detectedBoardId) {
+        setAutoDetectedBoardId(data.detectedBoardId);
+        switchBoardInternal(
+          data.detectedBoardId,
+          `Auto-detected ${BOARD_SPECS[data.detectedBoardId].name} on ${data.recommendedPort?.address || 'USB'}.`
+        );
       } else {
-        setDetectedServerPort(null);
+        setAutoDetectedBoardId(null);
       }
       return data;
     } catch (err) {
       return {
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to reach server board detection API',
+        detectedBoardId: null,
         hasProgrammingPort: false,
         hasNativePort: false,
         recommendedPort: null,
         ports: [],
       };
     }
-  }, []);
+  }, [switchBoardInternal]);
 
-  // Initial load probe: auto-open wizard if UNSUPPORTED_BROWSER, DISCONNECTED, or NO_FIRMATA
+  // Initial load probe
   useEffect(() => {
     if (initRanRef.current) return;
     initRanRef.current = true;
@@ -240,11 +312,14 @@ export function useDueBoard() {
         return;
       }
 
-      // Programming Port is connected; try silent handshake if port permission already granted
       const granted = await navigator.serial?.getPorts().catch(() => []);
       if (granted && granted.length > 0) {
         const res = await client.connect(baudRate, true);
         if (res.outcome === 'CONNECTED') {
+          if (res.detectedBoardId) {
+            setAutoDetectedBoardId(res.detectedBoardId);
+            switchBoardInternal(res.detectedBoardId);
+          }
           setWizardState('CONNECTED');
           setStep1Verified(true);
           setStep2Flashed(true);
@@ -253,6 +328,10 @@ export function useDueBoard() {
           return;
         }
         if (res.outcome === 'NO_FIRMATA') {
+          if (res.detectedBoardId) {
+            setAutoDetectedBoardId(res.detectedBoardId);
+            switchBoardInternal(res.detectedBoardId);
+          }
           setWizardState('NO_FIRMATA');
           setStep1Verified(true);
           setStep2Flashed(false);
@@ -263,10 +342,9 @@ export function useDueBoard() {
         }
       }
 
-      // Programming Port detected on server, waiting for browser serial authorization
       setWizardState('DISCONNECTED');
     })();
-  }, [baudRate, checkServerBoardPorts, client, serialSupported]);
+  }, [baudRate, checkServerBoardPorts, client, serialSupported, switchBoardInternal]);
 
   const connectSerial = useCallback(async () => {
     if (!serialSupported) {
@@ -280,6 +358,10 @@ export function useDueBoard() {
 
     const res = await client.connect(baudRate, false);
     if (res.outcome === 'CONNECTED') {
+      if (res.detectedBoardId) {
+        setAutoDetectedBoardId(res.detectedBoardId);
+        switchBoardInternal(res.detectedBoardId);
+      }
       setDemoMode(false);
       setWizardState('CONNECTED');
       setStep1Verified(true);
@@ -290,6 +372,10 @@ export function useDueBoard() {
     }
 
     if (res.outcome === 'NO_FIRMATA') {
+      if (res.detectedBoardId) {
+        setAutoDetectedBoardId(res.detectedBoardId);
+        switchBoardInternal(res.detectedBoardId);
+      }
       setWizardState('NO_FIRMATA');
       setStep1Verified(true);
       setStep2Flashed(false);
@@ -313,7 +399,7 @@ export function useDueBoard() {
       setWizardStep(1);
       setWizardOpen(true);
     }
-  }, [baudRate, checkServerBoardPorts, client, serialSupported]);
+  }, [baudRate, checkServerBoardPorts, client, serialSupported, switchBoardInternal]);
 
   const disconnectSerial = useCallback(async () => {
     await client.disconnect();
@@ -385,14 +471,22 @@ export function useDueBoard() {
     if (check.hasNativePort) {
       return {
         ok: false,
-        error: `Native USB (${check.recommendedPort?.address}) detected — move the cable to the Programming USB port (A) next to the barrel jack.`,
+        error: `Due Native USB (${check.recommendedPort?.address}) detected — move the cable to the Programming USB port (A) next to the barrel jack.`,
         port: check.recommendedPort,
       };
     }
 
+    if (check.ports.length > 0 && boardSpecRef.current.id !== 'due') {
+      // Compatible clone bridge (e.g., CH340/FTDI) for Mega/Uno
+      setStep1Verified(true);
+      setSmartJumpedToStep2(false);
+      appendLog('SYS', `Serial port detected (${check.ports[0].address}) for ${boardSpecRef.current.name}.`);
+      return { ok: true, port: check.ports[0] };
+    }
+
     return {
       ok: false,
-      error: 'No Arduino Due detected on the Programming USB port. Connect a data-capable Micro-USB cable to port (A) and retry.',
+      error: `No ${boardSpecRef.current.name} detected on USB. Check your data-capable USB cable and retry.`,
     };
   }, [appendLog, checkServerBoardPorts, serialSupported]);
 
@@ -406,6 +500,10 @@ export function useDueBoard() {
     appendLog('SYS', 'Requesting USB serial port permission for 0xF9 handshake @ 57600 baud...');
     const handshake = await client.connect(57600, false);
     if (handshake.outcome === 'CONNECTED') {
+      if (handshake.detectedBoardId) {
+        setAutoDetectedBoardId(handshake.detectedBoardId);
+        switchBoardInternal(handshake.detectedBoardId);
+      }
       setDemoMode(false);
       setWizardState('CONNECTED');
       setStep2Flashed(true);
@@ -415,7 +513,7 @@ export function useDueBoard() {
     if (handshake.outcome === 'NO_FIRMATA') {
       return {
         ok: false,
-        error: '0xF9 handshake timed out. Wait 1s or tap Reset on the Due and retry.',
+        error: '0xF9 handshake timed out. Wait 1s or tap Reset on the board and retry.',
       };
     }
     if (handshake.reason === 'Port picker dismissed') {
@@ -423,7 +521,7 @@ export function useDueBoard() {
         ok: false,
         needsPortGrant: true,
         dismissed: true,
-        error: 'No port was selected in the browser prompt. Click again and select your Arduino Due port.',
+        error: 'No port was selected in the browser prompt. Click again and select your Arduino COM port.',
       };
     }
     return {
@@ -431,7 +529,7 @@ export function useDueBoard() {
       needsPortGrant: true,
       error: handshake.reason || 'Failed to open Web Serial port.',
     };
-  }, [appendLog, client]);
+  }, [appendLog, client, switchBoardInternal]);
 
   const flashFirmataStep2 = useCallback(
     async (
@@ -441,8 +539,9 @@ export function useDueBoard() {
         await client.disconnect();
       }
 
-      onProgress(8, 'Starting server-side StandardFirmata flash...');
-      appendLog('TX', 'POST /api/board/flash-firmata (StandardFirmata v2.5+)');
+      const activeSpec = boardSpecRef.current;
+      onProgress(8, `Starting server-side StandardFirmata flash (${activeSpec.name})...`);
+      appendLog('TX', `POST /api/board/flash-firmata (${activeSpec.name} · ${activeSpec.fqbn})`);
 
       let flashOk = false;
       let flashError: string | undefined;
@@ -452,7 +551,8 @@ export function useDueBoard() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            port: detectedServerPort?.isProgrammingPort ? detectedServerPort.address : undefined,
+            boardId: activeSpec.id,
+            port: detectedServerPort?.address,
           }),
         });
 
@@ -506,7 +606,6 @@ export function useDueBoard() {
       onProgress(95, 'Verifying 0xF9 Firmata handshake at 57600 baud...');
       setBaudRate(57600);
 
-      // Only try already-granted port here (requestPort requires a fresh user click)
       const handshake = await client.connect(57600, true);
 
       if (handshake.outcome === 'CONNECTED') {
@@ -535,8 +634,12 @@ export function useDueBoard() {
   const toggleDemoMode = useCallback(
     (enabled: boolean) => {
       setDemoMode(enabled);
+      const spec = boardSpecRef.current;
       if (enabled) {
-        appendLog('SYS', 'Demo Mode enabled: simulating 12-bit analog waves on A0–A3 and interactive I/O.');
+        appendLog(
+          'SYS',
+          `Demo Mode enabled (${spec.name}): simulating ${spec.adcBits}-bit analog waves on A0–A3 and interactive I/O.`
+        );
         setPinStates((prev) => {
           const next = { ...prev };
           for (const id of ['A0', 'A1', 'A2', 'A3']) {
@@ -544,13 +647,20 @@ export function useDueBoard() {
               next[id] = { ...next[id], mode: 'ANALOG', history: [], minRaw: undefined, maxRaw: undefined };
             }
           }
-          if (next.D13 && next.D13.mode === 'UNCONFIGURED') {
+          if (spec.id === 'uno') {
+            if (next.D11 && next.D11.mode === 'UNCONFIGURED') {
+              next.D11 = { ...next.D11, mode: 'PWM', value: 128 };
+            }
+            if (next.D13 && next.D13.mode === 'UNCONFIGURED') {
+              next.D13 = { ...next.D13, mode: 'OUTPUT', value: 1 };
+            }
+          } else if (next.D13 && next.D13.mode === 'UNCONFIGURED') {
             next.D13 = { ...next.D13, mode: 'PWM', value: 128 };
           }
           return next;
         });
         setWatchlist((prev) => (prev.length === 0 ? ['D13', 'A0', 'A1'] : prev));
-        setSelectedPinId((prev) => prev ?? 'A0');
+        setSelectedPinId((prev) => (prev && spec.pinById.has(prev) ? prev : 'A0'));
       } else {
         appendLog('SYS', 'Demo Mode disabled.');
       }
@@ -558,38 +668,42 @@ export function useDueBoard() {
     [appendLog]
   );
 
-  // Demo Mode simulation loop (20 Hz)
+  // Demo Mode simulation loop (20 Hz), scaled to active board's maxAdc
   useEffect(() => {
     if (!demoMode) return;
     let tick = 0;
     const interval = window.setInterval(() => {
       tick += 1;
       const t = tick * 0.12;
+      const spec = boardSpecRef.current;
+      const maxAdc = spec.maxAdc;
+      const half = maxAdc / 2;
       flashRx();
+
       setPinStates((prev) => {
         const next = { ...prev };
         let anyUpdated = false;
 
-        for (let ch = 0; ch < 12; ch++) {
+        for (let ch = 0; ch < 16; ch++) {
           const id = `A${ch}`;
           const st = next[id];
           if (!st || st.mode !== 'ANALOG') continue;
           anyUpdated = true;
           const freq = 0.6 + ch * 0.35;
           const phase = ch * 1.1;
-          const noise = (Math.random() - 0.5) * 90;
+          const noise = (Math.random() - 0.5) * (maxAdc * 0.022);
           const wave =
             ch === 0
-              ? 2048 + 1500 * Math.sin(t * 0.9) + noise
+              ? half + half * 0.72 * Math.sin(t * 0.9) + noise
               : ch === 1
-                ? 2048 + 1350 * Math.cos(t * 1.5 + phase) + noise
+                ? half + half * 0.65 * Math.cos(t * 1.5 + phase) + noise
                 : ch === 2
-                  ? 1850 + 1100 * Math.sin(t * freq) * Math.cos(t * 0.35) + noise
-                  : 1650 + 950 * Math.sin(t * freq + phase) + noise;
-          const raw = Math.max(0, Math.min(4095, Math.round(wave)));
+                  ? half * 0.9 + half * 0.54 * Math.sin(t * freq) * Math.cos(t * 0.35) + noise
+                  : half * 0.8 + half * 0.46 * Math.sin(t * freq + phase) + noise;
+          const raw = Math.max(0, Math.min(maxAdc, Math.round(wave)));
           const history = [...st.history, raw].slice(-MAX_HISTORY);
-          const minRaw = st.minRaw === undefined ? raw : Math.min(st.minRaw, raw);
-          const maxRaw = st.maxRaw === undefined ? raw : Math.max(st.maxRaw, raw);
+          const minRaw = currMin(st.minRaw, raw);
+          const maxRaw = currMax(st.maxRaw, raw);
           next[id] = { ...st, value: raw, history, minRaw, maxRaw };
         }
 
@@ -603,7 +717,7 @@ export function useDueBoard() {
         }
 
         if (tick % 40 === 0) {
-          for (const pin of ARDUINO_DUE_PINS) {
+          for (const pin of spec.pins) {
             if (pin.firmataPin === null) continue;
             const st = next[pin.id];
             if (!st || (st.mode !== 'INPUT' && st.mode !== 'INPUT_PULLUP')) continue;
@@ -631,9 +745,10 @@ export function useDueBoard() {
     let tick = 0;
     const timer = window.setInterval(() => {
       tick += 1;
+      const spec = boardSpecRef.current;
       for (const dacId of ['DAC0', 'DAC1']) {
         const st = pinStatesRef.current[dacId];
-        const pin = PIN_BY_ID.get(dacId);
+        const pin = spec.pinById.get(dacId);
         if (st && pin && pin.firmataPin !== null && st.mode === 'DAC' && st.dacSineEnabled) {
           const raw = Math.round(2047.5 + 1900 * Math.sin(tick * 0.25));
           setPinStates((prev) => ({
@@ -649,7 +764,8 @@ export function useDueBoard() {
 
   const setPinMode = useCallback(
     async (pinId: string, mode: PinMode) => {
-      const pin = PIN_BY_ID.get(pinId);
+      const spec = boardSpecRef.current;
+      const pin = spec.pinById.get(pinId);
       if (!pin || pin.firmataPin === null) return;
 
       const prevState = pinStatesRef.current[pinId];
@@ -690,7 +806,8 @@ export function useDueBoard() {
 
   const setPinValue = useCallback(
     async (pinId: string, value: number) => {
-      const pin = PIN_BY_ID.get(pinId);
+      const spec = boardSpecRef.current;
+      const pin = spec.pinById.get(pinId);
       if (!pin || pin.firmataPin === null) return;
       const st = pinStatesRef.current[pinId];
       if (!st) return;
@@ -727,7 +844,7 @@ export function useDueBoard() {
 
   const pulsePin500ms = useCallback(
     async (pinId: string) => {
-      const pin = PIN_BY_ID.get(pinId);
+      const pin = boardSpecRef.current.pinById.get(pinId);
       if (!pin || pin.firmataPin === null) return;
       if (pulseTimersRef.current[pinId]) {
         window.clearTimeout(pulseTimersRef.current[pinId]);
@@ -795,7 +912,7 @@ export function useDueBoard() {
       return;
     }
 
-    setPinStates(createInitialPinStates());
+    setPinStates(createInitialPinStatesForBoard(boardSpecRef.current, false));
   }, [appendLog, client, connectionStatus, demoMode]);
 
   const toggleWatchlistPin = useCallback((pinId: string) => {
@@ -817,6 +934,10 @@ export function useDueBoard() {
 
   return {
     serialSupported,
+    boardId,
+    boardSpec,
+    autoDetectedBoardId,
+    selectBoard,
     pinStates,
     selectedPinId,
     setSelectedPinId,
@@ -861,4 +982,12 @@ export function useDueBoard() {
     resetPressed,
     isBoardPowered,
   };
+}
+
+function currMin(curr: number | undefined, next: number): number {
+  return curr === undefined ? next : Math.min(curr, next);
+}
+
+function currMax(curr: number | undefined, next: number): number {
+  return curr === undefined ? next : Math.max(curr, next);
 }
