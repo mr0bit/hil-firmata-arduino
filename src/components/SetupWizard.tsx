@@ -49,6 +49,46 @@ const STEP2_CALLOUTS: CalloutHotspot[] = [
   { key: 'C', label: 'TX / RX Activity LEDs', xPct: 57, yPct: 62 },
 ];
 
+interface ChecklistItem {
+  text: string;
+  done: boolean;
+  warn: boolean;
+  warnTitle?: string;
+}
+
+const DependencyChecklist: React.FC<{ items: ChecklistItem[] }> = ({ items }) => (
+  <ul className="space-y-2.5 pt-1">
+    {items.map((item, idx) => (
+      <li
+        key={idx}
+        className={`flex items-start gap-2.5 text-xs transition-all duration-200 ${
+          item.done
+            ? 'font-semibold text-slate-900'
+            : item.warn
+              ? 'font-medium text-amber-900'
+              : 'text-slate-400'
+        }`}
+      >
+        {item.done ? (
+          <span className="mt-0.5 w-4 h-4 rounded-full bg-[#10B981] text-white inline-flex items-center justify-center shrink-0">
+            <Check className="w-2.5 h-2.5 stroke-[3]" />
+          </span>
+        ) : item.warn ? (
+          <span
+            title={item.warnTitle}
+            className="mt-0.5 w-4 h-4 rounded-full bg-amber-100 border-[1.5px] border-amber-500 text-amber-800 text-[10px] font-mono font-bold inline-flex items-center justify-center shrink-0"
+          >
+            ?
+          </span>
+        ) : (
+          <span className="mt-0.5 w-4 h-4 rounded-full border-[1.5px] border-slate-300 inline-block shrink-0" />
+        )}
+        <span>{item.text}</span>
+      </li>
+    ))}
+  </ul>
+);
+
 export const SetupWizard: React.FC<SetupWizardProps> = ({
   open,
   step,
@@ -116,22 +156,43 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     typeof window !== 'undefined' ? window.location.origin : '';
 
   const browserWarn = !serialSupported || wizardState === 'UNSUPPORTED_BROWSER';
+  const hasAnyUsbPort = Boolean(detectedPort);
 
-  const step1Checklist = [
+  const step1Checklist: ChecklistItem[] = [
     {
       text: 'Compatible Browser (Chrome, Edge, or Opera)',
       done: step1Verified || !browserWarn,
       warn: !step1Verified && browserWarn,
+      warnTitle: 'Web Serial unavailable on this browser or plain HTTP origin — see troubleshooting below',
     },
     {
       text: 'Arduino Due plugged into Programming USB port',
       done: step1Verified,
-      warn: false,
+      warn: !step1Verified,
+      warnTitle: detectedPort?.isNativePort
+        ? `Native USB (${detectedPort.address}) detected — move cable to Programming Port (A)`
+        : 'Programming USB port not verified yet — plug into port (A) and click Check Connection',
     },
     {
       text: 'Data-capable Micro-USB cable detected',
+      done: step1Verified || hasAnyUsbPort,
+      warn: !step1Verified && !hasAnyUsbPort,
+      warnTitle: 'No USB serial port detected yet — check cable and click Check Connection',
+    },
+  ];
+
+  const step2Checklist: ChecklistItem[] = [
+    {
+      text: 'Programming Port USB link verified',
       done: step1Verified,
-      warn: false,
+      warn: !step1Verified,
+      warnTitle: 'Verify Programming USB port in Step 1 first',
+    },
+    {
+      text: 'StandardFirmata v2.5+ firmware verified (0xF9)',
+      done: step2Flashed,
+      warn: !step2Flashed,
+      warnTitle: 'Board requires StandardFirmata v2.5+ — click Flash Firmata below',
     },
   ];
 
@@ -247,36 +308,19 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                   </div>
 
                   {/* State-Reactive Dependency Checklist */}
-                  <ul className="space-y-2.5 pt-1">
-                    {step1Checklist.map((item, idx) => (
-                      <li
-                        key={idx}
-                        className={`flex items-start gap-2.5 text-xs transition-all duration-200 ${
-                          item.done
-                            ? 'font-semibold text-slate-900'
-                            : item.warn
-                              ? 'font-medium text-amber-900'
-                              : 'text-slate-400'
-                        }`}
-                      >
-                        {item.done ? (
-                          <span className="mt-0.5 w-4 h-4 rounded-full bg-[#10B981] text-white inline-flex items-center justify-center shrink-0">
-                            <Check className="w-2.5 h-2.5 stroke-[3]" />
-                          </span>
-                        ) : item.warn ? (
-                          <span
-                            title="Web Serial unavailable on this browser or plain HTTP origin — see troubleshooting below"
-                            className="mt-0.5 w-4 h-4 rounded-full bg-amber-100 border-[1.5px] border-amber-500 text-amber-800 text-[10px] font-mono font-bold inline-flex items-center justify-center shrink-0"
-                          >
-                            ?
-                          </span>
-                        ) : (
-                          <span className="mt-0.5 w-4 h-4 rounded-full border-[1.5px] border-slate-300 inline-block shrink-0" />
-                        )}
-                        <span>{item.text}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <DependencyChecklist items={step1Checklist} />
+
+                  {serialSupported &&
+                    !step1Verified &&
+                    !step1Error &&
+                    detectedPort?.isNativePort &&
+                    !detectedPort?.isProgrammingPort && (
+                      <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                        <strong>Native USB ({detectedPort.address}) detected</strong> — move the cable
+                        to the <strong>Programming Port (A)</strong> next to the barrel jack, then
+                        click <strong>Check Connection</strong>.
+                      </div>
+                    )}
 
                   {(!serialSupported || wizardState === 'UNSUPPORTED_BROWSER') && (
                     <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-[11px] leading-relaxed text-amber-950 space-y-1.5">
@@ -344,6 +388,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                       automatically—no Arduino IDE needed.
                     </p>
                   </div>
+
+                  <DependencyChecklist items={step2Checklist} />
 
                   <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] font-mono text-slate-600 space-y-1">
                     <div>
