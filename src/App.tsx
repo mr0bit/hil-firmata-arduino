@@ -4,6 +4,7 @@ import { useDueBoard } from './hooks/useDueBoard';
 import { PinInspector } from './components/PinInspector';
 import { SafetyGuardrails } from './components/SafetyGuardrails';
 import { SerialConsole } from './components/SerialConsole';
+import { SetupWizard } from './components/SetupWizard';
 import { TopBar } from './components/TopBar';
 import { WatchlistPanel } from './components/WatchlistPanel';
 import { WorkbenchCanvas } from './components/WorkbenchCanvas';
@@ -11,9 +12,6 @@ import { WorkbenchCanvas } from './components/WorkbenchCanvas';
 export function App(): React.ReactElement {
   const board = useDueBoard();
   const [consoleExpanded, setConsoleExpanded] = useState(true);
-
-  const serialSupported =
-    typeof navigator !== 'undefined' && 'serial' in navigator && Boolean(navigator.serial);
 
   const selectedPin = board.selectedPinId
     ? PIN_BY_ID.get(board.selectedPinId) ?? null
@@ -29,14 +27,14 @@ export function App(): React.ReactElement {
         onBaudRateChange={board.setBaudRate}
         onConnect={() => void board.connectSerial()}
         onDisconnect={() => void board.disconnectSerial()}
+        onOpenSetupGuide={board.openSetupWizard}
         demoMode={board.demoMode}
         onToggleDemo={board.toggleDemoMode}
         onResetBoard={() => void board.triggerBoardReset()}
-        serialSupported={serialSupported}
       />
 
       <SafetyGuardrails
-        serialSupported={serialSupported}
+        serialSupported={board.serialSupported}
         connectionStatus={board.connectionStatus}
         demoMode={board.demoMode}
         onEnableDemo={() => board.toggleDemoMode(true)}
@@ -93,6 +91,26 @@ export function App(): React.ReactElement {
         expanded={consoleExpanded}
         onToggleExpand={() => setConsoleExpanded((v) => !v)}
         onClear={board.clearLogs}
+      />
+
+      <SetupWizard
+        open={board.wizardOpen}
+        step={board.wizardStep}
+        wizardState={board.wizardState}
+        serialSupported={board.serialSupported}
+        step1Verified={board.step1Verified}
+        step2Flashed={board.step2Flashed}
+        smartJumpedToStep2={board.smartJumpedToStep2}
+        detectedPort={board.detectedServerPort}
+        onStepChange={board.setWizardStep}
+        onClose={() => board.setWizardOpen(false)}
+        onContinueDemo={() => {
+          board.toggleDemoMode(true);
+          board.setWizardOpen(false);
+        }}
+        onVerifyStep1={board.verifyHardwareStep1}
+        onFlashStep2={board.flashFirmataStep2}
+        onFinishWizard={() => board.setWizardOpen(false)}
       />
     </div>
   );

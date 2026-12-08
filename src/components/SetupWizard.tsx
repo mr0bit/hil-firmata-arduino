@@ -1,0 +1,478 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Loader2,
+  Usb,
+  X,
+  Zap,
+} from 'lucide-react';
+import { ServerPortInfo, WizardState } from '../types/due';
+
+interface SetupWizardProps {
+  open: boolean;
+  step: 1 | 2 | 3;
+  wizardState: WizardState;
+  serialSupported: boolean;
+  step1Verified: boolean;
+  step2Flashed: boolean;
+  smartJumpedToStep2: boolean;
+  detectedPort: ServerPortInfo | null;
+  onStepChange: (step: 1 | 2 | 3) => void;
+  onClose: () => void;
+  onContinueDemo: () => void;
+  onVerifyStep1: () => Promise<{ ok: boolean; error?: string; port?: ServerPortInfo | null }>;
+  onFlashStep2: (
+    onProgress: (pct: number, stage: string) => void
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onFinishWizard: () => void;
+}
+
+interface CalloutHotspot {
+  key: 'A' | 'B' | 'C';
+  label: string;
+  xPct: number;
+  yPct: number;
+}
+
+const STEP1_CALLOUTS: CalloutHotspot[] = [
+  { key: 'A', label: 'Programming Port', xPct: 36, yPct: 50 },
+  { key: 'B', label: 'Micro-USB Cable', xPct: 21, yPct: 71 },
+  { key: 'C', label: 'Native USB (Skip)', xPct: 47, yPct: 67 },
+];
+
+const STEP2_CALLOUTS: CalloutHotspot[] = [
+  { key: 'A', label: 'StandardFirmata v2.5+', xPct: 27, yPct: 31 },
+  { key: 'B', label: '57600 Baud USB Link', xPct: 42, yPct: 77 },
+  { key: 'C', label: 'TX / RX Activity LEDs', xPct: 57, yPct: 62 },
+];
+
+export const SetupWizard: React.FC<SetupWizardProps> = ({
+  open,
+  step,
+  wizardState,
+  serialSupported,
+  step1Verified,
+  step2Flashed,
+  smartJumpedToStep2,
+  detectedPort,
+  onStepChange,
+  onClose,
+  onContinueDemo,
+  onVerifyStep1,
+  onFlashStep2,
+  onFinishWizard,
+}) => {
+  const [hoveredCallout, setHoveredCallout] = useState<'A' | 'B' | 'C' | null>(null);
+
+  const [checkingStep1, setCheckingStep1] = useState(false);
+  const [step1Error, setStep1Error] = useState<string | null>(null);
+
+  const [flashing, setFlashing] = useState(false);
+  const [flashPct, setFlashPct] = useState(0);
+  const [flashStage, setFlashStage] = useState('Preparing flash...');
+  const [step2Error, setStep2Error] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  const canAdvance =
+    (step === 1 && step1Verified) ||
+    (step === 2 && step2Flashed);
+
+  const handleCheckConnection = async () => {
+    setCheckingStep1(true);
+    setStep1Error(null);
+    const res = await onVerifyStep1();
+    setCheckingStep1(false);
+    if (!res.ok) {
+      setStep1Error(res.error || 'Connection verification failed.');
+    }
+  };
+
+  const handleFlashFirmata = async () => {
+    setFlashing(true);
+    setFlashPct(5);
+    setFlashStage('Connecting to backend flasher...');
+    setStep2Error(null);
+
+    const res = await onFlashStep2((pct, stage) => {
+      setFlashPct(pct);
+      setFlashStage(stage);
+    });
+
+    setFlashing(false);
+    if (!res.ok) {
+      setStep2Error(res.error || 'Firmata flashing failed.');
+    }
+  };
+
+  const callouts = step === 1 ? STEP1_CALLOUTS : STEP2_CALLOUTS;
+
+  const step1Checklist = [
+    {
+      text: 'Compatible Browser (Chrome, Edge, or Opera)',
+      done: step1Verified || serialSupported,
+      strictDone: step1Verified,
+    },
+    {
+      text: 'Arduino Due plugged into Programming USB port',
+      done: step1Verified,
+      strictDone: step1Verified,
+    },
+    {
+      text: 'Data-capable Micro-USB cable detected',
+      done: step1Verified,
+      strictDone: step1Verified,
+    },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Arduino Due Setup Manual"
+    >
+      <div className="w-full max-w-3xl bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+        {/* Technical Manual Header */}
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-white">
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-xs font-bold tracking-widest uppercase text-[#0F172A]">
+              ARDUINO DUE SETUP MANUAL
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono text-[11px] font-semibold text-slate-600">
+              Step {step} of 3
+            </span>
+            {wizardState === 'UNSUPPORTED_BROWSER' && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 font-mono text-[11px] font-semibold text-amber-800">
+                UNSUPPORTED_BROWSER
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close setup wizard"
+            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body: Two-Column for Steps 1 & 2, Centered Hero for Step 3 */}
+        {step < 3 ? (
+          <div className="grid grid-cols-1 md:grid-cols-11 min-h-[380px]">
+            {/* Left Column (55% / 6 of 11 cols): Technical Diagram Canvas */}
+            <div className="md:col-span-6 bg-[#F8FAFC] workbench-grid border-b md:border-b-0 md:border-r border-slate-200 p-4 flex flex-col justify-between">
+              <div className="relative flex-1 flex items-center justify-center min-h-[250px]">
+                <img
+                  src={step === 1 ? '/assets/wizard/step-1-usb.png' : '/assets/wizard/step-2-flash.png'}
+                  alt={
+                    step === 1
+                      ? 'Arduino Due Programming USB connection diagram'
+                      : 'Arduino Due StandardFirmata flashing diagram'
+                  }
+                  className="w-full max-h-[265px] object-contain select-none pointer-events-none"
+                />
+
+                {/* Interactive Terracotta-Orange Callout Badges */}
+                {callouts.map((c) => {
+                  const isActive = hoveredCallout === c.key;
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onMouseEnter={() => setHoveredCallout(c.key)}
+                      onMouseLeave={() => setHoveredCallout(null)}
+                      style={{ left: `${c.xPct}%`, top: `${c.yPct}%` }}
+                      title={c.label}
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#D95D39] text-white font-mono text-xs font-bold flex items-center justify-center border-2 border-white transition-transform cursor-default ${
+                        isActive ? 'scale-125 ring-2 ring-[#D95D39]/50' : ''
+                      }`}
+                    >
+                      {c.key}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Legend Pills Underneath */}
+              <div className="pt-3 flex flex-wrap items-center gap-1.5 justify-center">
+                {callouts.map((c) => {
+                  const isActive = hoveredCallout === c.key;
+                  return (
+                    <span
+                      key={c.key}
+                      onMouseEnter={() => setHoveredCallout(c.key)}
+                      onMouseLeave={() => setHoveredCallout(null)}
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full border text-[11px] font-mono transition-colors cursor-default ${
+                        isActive
+                          ? 'bg-orange-50 border-[#D95D39] text-[#9A3412]'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-[#D95D39] text-white text-[10px] font-bold inline-flex items-center justify-center">
+                        {c.key}
+                      </span>
+                      <span>{c.label}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right Column (45% / 5 of 11 cols): Instructions, Checklist & Gated CTA */}
+            <div className="md:col-span-5 p-5 flex flex-col justify-between bg-white">
+              {step === 1 ? (
+                <div className="space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      1. Hardware & USB Verification
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                      Plug a data-capable Micro-USB cable into the{' '}
+                      <strong className="text-slate-900">Programming Port (A)</strong> next to the
+                      barrel jack—not the Native USB port (C).
+                    </p>
+                  </div>
+
+                  {/* State-Reactive Dependency Checklist */}
+                  <ul className="space-y-2.5 pt-1">
+                    {step1Checklist.map((item, idx) => (
+                      <li
+                        key={idx}
+                        className={`flex items-start gap-2.5 text-xs transition-all duration-200 ${
+                          item.strictDone
+                            ? 'font-semibold text-slate-900'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {item.strictDone ? (
+                          <span className="mt-0.5 w-4 h-4 rounded-full bg-[#10B981] text-white inline-flex items-center justify-center shrink-0">
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          </span>
+                        ) : (
+                          <span className="mt-0.5 w-4 h-4 rounded-full border-[1.5px] border-slate-300 inline-block shrink-0" />
+                        )}
+                        <span>{item.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {step1Error && (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+                      {step1Error}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div>
+                    {smartJumpedToStep2 && !step2Flashed && (
+                      <div className="mb-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Board detected — Firmata v2.5+ firmware required.</span>
+                      </div>
+                    )}
+                    <h2 className="text-base font-bold text-slate-900">
+                      2. Server-Side Firmata Flashing
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                      The server will compile and push{' '}
+                      <strong className="font-mono text-slate-900">StandardFirmata v2.5+</strong>{' '}
+                      over the Programming Port (<strong className="font-mono">57600</strong> baud)
+                      automatically—no Arduino IDE needed.
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] font-mono text-slate-600 space-y-1">
+                    <div>
+                      Target Port:{' '}
+                      <strong className="text-slate-900">
+                        {detectedPort?.address || 'Programming Port'}
+                      </strong>
+                    </div>
+                    <div>
+                      Protocol: <strong className="text-slate-900">Firmata 0xF9 @ 57600</strong>
+                    </div>
+                  </div>
+
+                  {step2Error && (
+                    <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-[11px] leading-relaxed text-red-800">
+                      {step2Error}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Dedicated Step CTA */}
+              <div className="pt-4">
+                {step === 1 ? (
+                  step1Verified ? (
+                    <div className="w-full py-2.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-center gap-2">
+                      <Check className="w-4 h-4 text-[#10B981] stroke-[2.5]" />
+                      <span>
+                        Hardware & Port Verified
+                        {detectedPort?.address ? ` (${detectedPort.address})` : ''}
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleCheckConnection()}
+                      disabled={checkingStep1}
+                      className="w-full h-10 px-4 rounded-lg bg-[#D95D39] hover:bg-[#c24d2b] disabled:opacity-80 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      {checkingStep1 ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Checking USB ports...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Usb className="w-4 h-4" />
+                          <span>Check Connection</span>
+                        </>
+                      )}
+                    </button>
+                  )
+                ) : step2Flashed ? (
+                  <div className="w-full py-2.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#10B981] text-white inline-flex items-center justify-center shrink-0">
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </span>
+                    <div>
+                      <div className="text-xs font-bold text-emerald-950">Firmata flashed</div>
+                      <div className="text-[11px] font-mono text-emerald-700">
+                        StandardFirmata v2.5+ verified at 57600 baud
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleFlashFirmata()}
+                    disabled={flashing}
+                    className="relative w-full h-10 px-4 rounded-lg bg-[#D95D39] hover:bg-[#c24d2b] disabled:opacity-90 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 overflow-hidden transition-colors cursor-pointer"
+                  >
+                    {flashing && (
+                      <span
+                        className="absolute inset-y-0 left-0 bg-black/15 transition-all duration-300"
+                        style={{ width: `${flashPct}%` }}
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-2">
+                      {flashing ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Flashing StandardFirmata... {flashPct}%</span>
+                        </>
+                      ) : (
+                        <>
+                          <Zap className="w-4 h-4" />
+                          <span>Flash Firmata</span>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                )}
+
+                {step === 2 && flashing && (
+                  <p className="mt-1.5 text-[11px] font-mono text-slate-500 text-center truncate">
+                    {flashStage}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Step 3: Centered Single-Column Hero Completion Screen */
+          <div className="px-8 py-8 flex flex-col items-center text-center bg-white">
+            <h2 className="text-3xl font-bold tracking-tight text-slate-900">
+              You&apos;re ready
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-600">
+              Your Arduino Due is connected and running StandardFirmata v2.5+.
+            </p>
+
+            <div className="my-5 w-full max-w-sm rounded-xl bg-[#F8FAFC] workbench-grid border border-slate-200 p-4 flex items-center justify-center">
+              <img
+                src="/assets/wizard/step-3-ready.png"
+                alt="Arduino Due connected and ready"
+                className="w-full max-h-[210px] object-contain select-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={onFinishWizard}
+              className="h-10 px-6 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <span>Start Controlling Board</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onContinueDemo}
+            className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+          >
+            Continue in Demo Mode
+          </button>
+
+          <div className="flex items-center gap-3">
+            {/* Step Progress Dots */}
+            <div className="hidden sm:flex items-center gap-1.5 mr-1">
+              {[1, 2, 3].map((idx) => (
+                <span
+                  key={idx}
+                  className={`h-2 rounded-full transition-all ${
+                    step === idx
+                      ? 'w-5 bg-[#0F172A]'
+                      : idx < step
+                        ? 'w-2 bg-[#10B981]'
+                        : 'w-2 bg-slate-300'
+                  }`}
+                />
+              ))}
+            </div>
+
+            {step > 1 && (
+              <button
+                type="button"
+                onClick={() => onStepChange((step - 1) as 1 | 2 | 3)}
+                className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
+            )}
+
+            {step < 3 && (
+              <button
+                type="button"
+                disabled={!canAdvance}
+                onClick={() => onStepChange((step + 1) as 1 | 2 | 3)}
+                className={`h-8 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
+                  canAdvance
+                    ? 'bg-[#0F172A] hover:bg-slate-800 text-white cursor-pointer'
+                    : 'bg-slate-300 text-slate-500 opacity-40 cursor-not-allowed'
+                }`}
+              >
+                <span>Next Step</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

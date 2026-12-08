@@ -24,6 +24,11 @@ export interface SerialClientCallbacks {
   onRxActivity: () => void;
 }
 
+export type HandshakeOutcome =
+  | { outcome: 'CONNECTED'; portLabel: string }
+  | { outcome: 'NO_FIRMATA'; portLabel: string }
+  | { outcome: 'DISCONNECTED'; reason?: string };
+
 export function describeUsbPort(port: SerialPort): string {
   const info = port.getInfo();
   const vid = info.usbVendorId;
@@ -40,6 +45,11 @@ export function describeUsbPort(port: SerialPort): string {
   return 'USB Serial';
 }
 
+export function isArduinoDueProgrammingPort(port: SerialPort): boolean {
+  const info = port.getInfo();
+  return (info.usbVendorId === 0x2341 || info.usbVendorId === 0x2a03) && info.usbProductId === 0x003d;
+}
+
 export class FirmataSerialClient {
   private port: SerialPort | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -47,6 +57,7 @@ export class FirmataSerialClient {
   private keepReading = false;
   private handshakeTimer: number | null = null;
   private handshakeCompleted = false;
+  private handshakeWaiter: ((ok: boolean) => void) | null = null;
   private callbacks: SerialClientCallbacks;
   private disconnectHandler: ((ev: Event) => void) | null = null;
 
@@ -58,14 +69,24 @@ export class FirmataSerialClient {
     return this.port !== null;
   }
 
-  async connect(baudRate: number, reuseExistingPort = false): Promise<boolean> {
-    if (!('serial' in navigator) || !navigator.serial) {
-      this.callbacks.onLog('ERR', 'Web Serial API is not supported in this browser.');
-      return false;
+  async connect(baudRate: number, reuseGrantedOnly = false): Promise<HandshakeOutcome> {
+    if (!('serial' in navigator) || !navigator.serial || !window.isSecureContext) {
+      this.callbacks.onLog('ERR', 'Web Serial API is unavailable in this browser/context.');
+      return { outcome: 'DISCONNECTED', reason: 'Web Serial unsupported' };
     }
 
-    let selectedPort = reuseExistingPort ? this.port : null;
-    if (!selectedPort) {
+    let selectedPort: SerialPort | null = null;
+
+    if (reuseGrantedOnly) {
+      const granted = await navigator.serial.getPorts();
+      selectedPort =
+        granted.find(isArduinoDueProgrammingPort) ||
+        granted[0] ||
+        null;
+      if (!selectedPort) {
+        return { outcome: 'DISCONNECTED', reason: 'No previously granted USB port' };
+      }
+    } else {
       try {
         selectedPort = await navigator.serial.requestPort({
           filters: [
@@ -76,9 +97,8 @@ export class FirmataSerialClient {
       } catch (err) {
         const error = err as Error;
         if (error.name === 'NotFoundError') {
-          return false; // user dismissed picker
+          return { outcome: 'DISCONNECTED', reason: 'Port picker dismissed' };
         }
-        // Fallback without filter if user's board uses a custom bridge chip
         try {
           selectedPort = await navigator.serial.requestPort();
         } catch (err2) {
@@ -86,24 +106,27 @@ export class FirmataSerialClient {
           if (error2.name !== 'NotFoundError') {
             this.callbacks.onLog('ERR', `Port selection failed: ${error2.message}`);
           }
-          return false;
+          return { outcome: 'DISCONNECTED', reason: error2.message };
         }
       }
     }
 
-    return this.openPort(selectedPort, baudRate);
+    return this.openPortAndHandshake(selectedPort, baudRate);
   }
 
-  async reconnectLast(baudRate: number): Promise<boolean> {
-    if (!('serial' in navigator) || !navigator.serial) return false;
+  async reconnectLast(baudRate: number): Promise<HandshakeOutcome> {
+    if (!('serial' in navigator) || !navigator.serial) {
+      return { outcome: 'DISCONNECTED' };
+    }
     const ports = await navigator.serial.getPorts();
-    if (ports.length > 0) {
-      return this.openPort(ports[0], baudRate);
+    const target = ports.find(isArduinoDueProgrammingPort) || ports[0];
+    if (target) {
+      return this.openPortAndHandshake(target, baudRate);
     }
     return this.connect(baudRate, false);
   }
 
-  private async openPort(targetPort: SerialPort, baudRate: number): Promise<boolean> {
+  private async openPortAndHandshake(targetPort: SerialPort, baudRate: number): Promise<HandshakeOutcome> {
     await this.closeInternal(false);
 
     this.port = targetPort;
@@ -115,38 +138,52 @@ export class FirmataSerialClient {
       this.callbacks.onStatusChange('handshaking', portLabel);
       await targetPort.open({ baudRate });
       await targetPort.setSignals({ dataTerminalReady: true, requestToSend: true }).catch(() => {});
-      this.callbacks.onLog('SYS', `Opened ${portLabel} @ ${baudRate} baud. Querying StandardFirmata...`);
+      this.callbacks.onLog('SYS', `Opened ${portLabel} @ ${baudRate} baud. Querying Firmata (0xF9 / 0x79)...`);
 
       this.attachDisconnectListener();
       this.keepReading = true;
       void this.readLoop();
 
-      // Send initial firmware query + retry after Due reset settles
-      await this.sendRaw(encodeQueryFirmware(), 'QUERY_FIRMWARE (0x79)');
+      const handshakePromise = new Promise<boolean>((resolve) => {
+        this.handshakeWaiter = resolve;
+        this.handshakeTimer = window.setTimeout(() => {
+          if (this.handshakeWaiter) {
+            const w = this.handshakeWaiter;
+            this.handshakeWaiter = null;
+            w(false);
+          }
+        }, 3800);
+      });
+
       await this.sendRaw(encodeReportVersion(), 'REPORT_VERSION (0xF9)');
+      await this.sendRaw(encodeQueryFirmware(), 'QUERY_FIRMWARE (0x79)');
 
       window.setTimeout(() => {
         if (this.port === targetPort && !this.handshakeCompleted) {
+          void this.sendRaw(encodeReportVersion(), 'REPORT_VERSION retry (0xF9)');
           void this.sendRaw(encodeQueryFirmware(), 'QUERY_FIRMWARE retry (0x79)');
         }
-      }, 1400);
+      }, 1500);
 
-      this.handshakeTimer = window.setTimeout(() => {
-        if (this.port === targetPort && !this.handshakeCompleted) {
-          this.callbacks.onLog(
-            'ERR',
-            'No StandardFirmata response yet. Ensure StandardFirmata (v2.5+) is flashed on the Arduino Due at this baud rate.'
-          );
-        }
-      }, 4500);
+      const ok = await handshakePromise;
+      if (ok) {
+        return { outcome: 'CONNECTED', portLabel };
+      }
 
-      return true;
+      this.callbacks.onLog(
+        'ERR',
+        'Firmata REPORT_VERSION (0xF9) handshake timed out. Board requires StandardFirmata v2.5+.'
+      );
+      // Release port so server-side bossac can flash immediately
+      await this.closeInternal(true);
+      this.callbacks.onStatusChange('offline');
+      return { outcome: 'NO_FIRMATA', portLabel };
     } catch (err) {
       const error = err as Error;
       this.callbacks.onLog('ERR', `Failed to open serial port: ${error.message}`);
       await this.closeInternal(false);
       this.callbacks.onStatusChange('offline');
-      return false;
+      return { outcome: 'DISCONNECTED', reason: error.message };
     }
   }
 
@@ -177,6 +214,11 @@ export class FirmataSerialClient {
     if (this.handshakeTimer !== null) {
       window.clearTimeout(this.handshakeTimer);
       this.handshakeTimer = null;
+    }
+    if (this.handshakeWaiter) {
+      const w = this.handshakeWaiter;
+      this.handshakeWaiter = null;
+      w(false);
     }
     if (this.disconnectHandler && 'serial' in navigator && navigator.serial) {
       navigator.serial.removeEventListener('disconnect', this.disconnectHandler);
@@ -244,6 +286,11 @@ export class FirmataSerialClient {
       if (this.handshakeTimer !== null) {
         window.clearTimeout(this.handshakeTimer);
         this.handshakeTimer = null;
+      }
+      if (this.handshakeWaiter) {
+        const w = this.handshakeWaiter;
+        this.handshakeWaiter = null;
+        w(true);
       }
       const label = describeUsbPort(this.port);
       this.callbacks.onStatusChange('connected', label);

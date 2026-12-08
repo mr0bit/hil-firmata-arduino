@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Cpu, Plug, RotateCcw, Unplug } from 'lucide-react';
+import { AlertTriangle, Cpu, HelpCircle, Plug, RotateCcw, Unplug } from 'lucide-react';
 import { ConnectionStatus } from '../types/due';
 
 interface TopBarProps {
@@ -10,10 +10,10 @@ interface TopBarProps {
   onBaudRateChange: (baud: number) => void;
   onConnect: () => void;
   onDisconnect: () => void;
+  onOpenSetupGuide: () => void;
   demoMode: boolean;
   onToggleDemo: (enabled: boolean) => void;
   onResetBoard: () => void;
-  serialSupported: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -24,10 +24,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onBaudRateChange,
   onConnect,
   onDisconnect,
+  onOpenSetupGuide,
   demoMode,
   onToggleDemo,
   onResetBoard,
-  serialSupported,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -44,7 +44,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       case 'connected':
         return {
           dotClass: 'bg-[#10B981]',
-          text: `Connected · ${firmwareLabel.split(' ')[0] || 'StandardFirmata'}`,
+          text: `Online · ${firmwareLabel.split(' ')[0] || 'StandardFirmata'}`,
         };
       case 'disconnected_unexpected':
         return {
@@ -92,8 +92,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onConnect}
-            disabled={!serialSupported}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#005C7A] hover:bg-[#004a63] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#005C7A] hover:bg-[#004a63] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Plug className="w-3.5 h-3.5" />
             <span>Connect Arduino Due</span>
@@ -130,6 +129,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className={`w-2 h-2 rounded-full ${statusConfig.dotClass}`} />
           <span>{statusConfig.text}</span>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenSetupGuide}
+          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-medium transition-colors cursor-pointer"
+        >
+          <HelpCircle className="w-3.5 h-3.5 text-[#D95D39]" />
+          <span className="hidden sm:inline">Setup Guide</span>
+        </button>
       </div>
 
       {/* Right Group: Utilities & Simulation */}

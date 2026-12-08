@@ -73,6 +73,28 @@ export interface PinRuntimeState {
 
 export type ConnectionStatus = 'offline' | 'handshaking' | 'connected' | 'disconnected_unexpected';
 
+export type WizardState = 'UNSUPPORTED_BROWSER' | 'DISCONNECTED' | 'NO_FIRMATA' | 'CONNECTED';
+
+export interface ServerPortInfo {
+  address: string;
+  label: string;
+  boardName: string;
+  fqbn: string;
+  vid: string;
+  pid: string;
+  isProgrammingPort: boolean;
+  isNativePort: boolean;
+}
+
+export interface ServerBoardCheckResult {
+  ok: boolean;
+  error?: string;
+  hasProgrammingPort: boolean;
+  hasNativePort: boolean;
+  recommendedPort: ServerPortInfo | null;
+  ports: ServerPortInfo[];
+}
+
 export type ConsoleDirection = 'TX' | 'RX' | 'SYS' | 'ERR';
 
 export interface ConsoleEntry {

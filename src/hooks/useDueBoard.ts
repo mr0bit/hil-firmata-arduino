@@ -13,6 +13,9 @@ import {
   ConsoleEntry,
   PinMode,
   PinRuntimeState,
+  ServerBoardCheckResult,
+  ServerPortInfo,
+  WizardState,
 } from '../types/due';
 
 const MAX_HISTORY = 60;
@@ -43,7 +46,17 @@ function nowTimeStr(): string {
   return `${hh}:${mm}:${ss}.${ms}`;
 }
 
+export function isWebSerialSupported(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    'serial' in navigator &&
+    Boolean(navigator.serial) &&
+    (typeof window === 'undefined' || window.isSecureContext)
+  );
+}
+
 export function useDueBoard() {
+  const serialSupported = isWebSerialSupported();
   const [pinStates, setPinStates] = useState<Record<string, PinRuntimeState>>(createInitialPinStates);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<string[]>([]);
@@ -52,6 +65,18 @@ export function useDueBoard() {
   const [portLabel, setPortLabel] = useState<string>('');
   const [firmwareLabel, setFirmwareLabel] = useState<string>('StandardFirmata');
   const [demoMode, setDemoMode] = useState<boolean>(false);
+
+  // 4-state connection & setup wizard state machine
+  const [wizardState, setWizardState] = useState<WizardState>(
+    serialSupported ? 'DISCONNECTED' : 'UNSUPPORTED_BROWSER'
+  );
+  const [wizardOpen, setWizardOpen] = useState<boolean>(false);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [step1Verified, setStep1Verified] = useState<boolean>(false);
+  const [step2Flashed, setStep2Flashed] = useState<boolean>(false);
+  const [smartJumpedToStep2, setSmartJumpedToStep2] = useState<boolean>(false);
+  const [detectedServerPort, setDetectedServerPort] = useState<ServerPortInfo | null>(null);
+
   const [logs, setLogs] = useState<ConsoleEntry[]>([
     {
       id: 'init-1',
@@ -70,6 +95,7 @@ export function useDueBoard() {
   const pulseTimersRef = useRef<Record<string, number>>({});
   const pinStatesRef = useRef(pinStates);
   pinStatesRef.current = pinStates;
+  const initRanRef = useRef(false);
 
   const appendLog = useCallback((direction: ConsoleDirection, message: string, hex?: string) => {
     setLogs((prev) => {
@@ -101,7 +127,6 @@ export function useDueBoard() {
     if (ev.type === 'analog') {
       const pin = PIN_BY_ANALOG_CHANNEL.get(ev.channel);
       if (!pin) return;
-      // Scale 10-bit Firmata reading up only if standard 0..1023? Keep raw 12-bit if >1023, else map cleanly
       const raw12 = ev.value > 1023 ? Math.min(4095, ev.value) : Math.round((ev.value / 1023) * 4095);
       setPinStates((prev) => {
         const curr = prev[pin.id];
@@ -146,8 +171,15 @@ export function useDueBoard() {
         onStatusChange: (status, label) => {
           setConnectionStatus(status);
           if (label !== undefined) setPortLabel(label);
-          if (status === 'offline') {
+          if (status === 'connected') {
+            setWizardState('CONNECTED');
+          } else if (status === 'offline' || status === 'disconnected_unexpected') {
             setPortLabel('');
+            if (!isWebSerialSupported()) {
+              setWizardState('UNSUPPORTED_BROWSER');
+            } else {
+              setWizardState('DISCONNECTED');
+            }
           }
         },
         onFirmwareInfo: ({ name, major, minor }) => {
@@ -161,24 +193,306 @@ export function useDueBoard() {
     [appendLog, flashRx, flashTx, handleFirmataEvent]
   );
 
-  const connectSerial = useCallback(async () => {
-    const ok = await client.connect(baudRate);
-    if (ok) {
-      setDemoMode(false);
+  const checkServerBoardPorts = useCallback(async (): Promise<ServerBoardCheckResult> => {
+    try {
+      const res = await fetch('/api/board/check', { cache: 'no-store' });
+      const data = (await res.json()) as ServerBoardCheckResult;
+      if (data.recommendedPort) {
+        setDetectedServerPort(data.recommendedPort);
+      } else {
+        setDetectedServerPort(null);
+      }
+      return data;
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to reach server board detection API',
+        hasProgrammingPort: false,
+        hasNativePort: false,
+        recommendedPort: null,
+        ports: [],
+      };
     }
-  }, [baudRate, client]);
+  }, []);
+
+  // Initial load probe: auto-open wizard if UNSUPPORTED_BROWSER, DISCONNECTED, or NO_FIRMATA
+  useEffect(() => {
+    if (initRanRef.current) return;
+    initRanRef.current = true;
+
+    void (async () => {
+      if (!serialSupported) {
+        setWizardState('UNSUPPORTED_BROWSER');
+        setStep1Verified(false);
+        setSmartJumpedToStep2(false);
+        setWizardStep(1);
+        setWizardOpen(true);
+        return;
+      }
+
+      const check = await checkServerBoardPorts();
+      if (!check.hasProgrammingPort) {
+        setWizardState('DISCONNECTED');
+        setStep1Verified(false);
+        setSmartJumpedToStep2(false);
+        setWizardStep(1);
+        setWizardOpen(true);
+        return;
+      }
+
+      // Programming Port is connected; try silent handshake if port permission already granted
+      const granted = await navigator.serial?.getPorts().catch(() => []);
+      if (granted && granted.length > 0) {
+        const res = await client.connect(baudRate, true);
+        if (res.outcome === 'CONNECTED') {
+          setWizardState('CONNECTED');
+          setStep1Verified(true);
+          setStep2Flashed(true);
+          setSmartJumpedToStep2(false);
+          setWizardOpen(false);
+          return;
+        }
+        if (res.outcome === 'NO_FIRMATA') {
+          setWizardState('NO_FIRMATA');
+          setStep1Verified(true);
+          setStep2Flashed(false);
+          setSmartJumpedToStep2(true);
+          setWizardStep(2);
+          setWizardOpen(true);
+          return;
+        }
+      }
+
+      // Programming Port detected on server, waiting for browser serial authorization
+      setWizardState('DISCONNECTED');
+    })();
+  }, [baudRate, checkServerBoardPorts, client, serialSupported]);
+
+  const connectSerial = useCallback(async () => {
+    if (!serialSupported) {
+      setWizardState('UNSUPPORTED_BROWSER');
+      setStep1Verified(false);
+      setSmartJumpedToStep2(false);
+      setWizardStep(1);
+      setWizardOpen(true);
+      return;
+    }
+
+    const res = await client.connect(baudRate, false);
+    if (res.outcome === 'CONNECTED') {
+      setDemoMode(false);
+      setWizardState('CONNECTED');
+      setStep1Verified(true);
+      setStep2Flashed(true);
+      setSmartJumpedToStep2(false);
+      setWizardOpen(false);
+      return;
+    }
+
+    if (res.outcome === 'NO_FIRMATA') {
+      setWizardState('NO_FIRMATA');
+      setStep1Verified(true);
+      setStep2Flashed(false);
+      setSmartJumpedToStep2(true);
+      setWizardStep(2);
+      setWizardOpen(true);
+      return;
+    }
+
+    const check = await checkServerBoardPorts();
+    if (check.hasProgrammingPort) {
+      setWizardState('DISCONNECTED');
+      setStep1Verified(true);
+      setSmartJumpedToStep2(false);
+      setWizardStep(1);
+      setWizardOpen(true);
+    } else {
+      setWizardState('DISCONNECTED');
+      setStep1Verified(false);
+      setSmartJumpedToStep2(false);
+      setWizardStep(1);
+      setWizardOpen(true);
+    }
+  }, [baudRate, checkServerBoardPorts, client, serialSupported]);
 
   const disconnectSerial = useCallback(async () => {
     await client.disconnect();
-  }, [client]);
+    setWizardState(serialSupported ? 'DISCONNECTED' : 'UNSUPPORTED_BROWSER');
+  }, [client, serialSupported]);
 
   const reconnectSerial = useCallback(async () => {
-    await client.reconnectLast(baudRate);
+    const res = await client.reconnectLast(baudRate);
+    if (res.outcome === 'NO_FIRMATA') {
+      setWizardState('NO_FIRMATA');
+      setStep1Verified(true);
+      setSmartJumpedToStep2(true);
+      setWizardStep(2);
+      setWizardOpen(true);
+    }
   }, [baudRate, client]);
 
   const dismissDisconnect = useCallback(() => {
     setConnectionStatus('offline');
-  }, []);
+    setWizardState(serialSupported ? 'DISCONNECTED' : 'UNSUPPORTED_BROWSER');
+  }, [serialSupported]);
+
+  const openSetupWizard = useCallback(() => {
+    if (wizardState === 'NO_FIRMATA') {
+      setStep1Verified(true);
+      setSmartJumpedToStep2(true);
+      setWizardStep(2);
+    } else if (wizardState === 'CONNECTED') {
+      setStep1Verified(true);
+      setStep2Flashed(true);
+      setWizardStep(3);
+    } else {
+      setWizardStep(1);
+    }
+    setWizardOpen(true);
+  }, [wizardState]);
+
+  const verifyHardwareStep1 = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+    port?: ServerPortInfo | null;
+  }> => {
+    if (!serialSupported) {
+      setWizardState('UNSUPPORTED_BROWSER');
+      setStep1Verified(false);
+      return {
+        ok: false,
+        error:
+          'Compatible browser required: open DUE//TWIN in Chrome, Edge, or Opera over localhost/HTTPS.',
+      };
+    }
+
+    const check = await checkServerBoardPorts();
+    if (!check.ok) {
+      return { ok: false, error: check.error || 'Server USB port scan failed.' };
+    }
+
+    if (check.hasProgrammingPort) {
+      setStep1Verified(true);
+      setSmartJumpedToStep2(false);
+      appendLog(
+        'SYS',
+        `Hardware verified: ${check.recommendedPort?.boardName} (${check.recommendedPort?.address})`
+      );
+      return { ok: true, port: check.recommendedPort };
+    }
+
+    setStep1Verified(false);
+    if (check.hasNativePort) {
+      return {
+        ok: false,
+        error: `Native USB (${check.recommendedPort?.address}) detected — move the cable to the Programming USB port (A) next to the barrel jack.`,
+        port: check.recommendedPort,
+      };
+    }
+
+    return {
+      ok: false,
+      error: 'No Arduino Due detected on the Programming USB port. Connect a data-capable Micro-USB cable to port (A) and retry.',
+    };
+  }, [appendLog, checkServerBoardPorts, serialSupported]);
+
+  const flashFirmataStep2 = useCallback(
+    async (
+      onProgress: (pct: number, stage: string) => void
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (client.isOpen) {
+        await client.disconnect();
+      }
+
+      onProgress(8, 'Starting server-side StandardFirmata flash...');
+      appendLog('TX', 'POST /api/board/flash-firmata (StandardFirmata v2.5+)');
+
+      let flashOk = false;
+      let flashError: string | undefined;
+
+      try {
+        const res = await fetch('/api/board/flash-firmata', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            port: detectedServerPort?.isProgrammingPort ? detectedServerPort.address : undefined,
+          }),
+        });
+
+        if (!res.body) {
+          throw new Error('Server returned empty flash stream');
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              const evt = JSON.parse(trimmed) as {
+                progress?: number;
+                stage?: string;
+                ok?: boolean;
+                error?: string;
+              };
+              if (typeof evt.progress === 'number' && evt.stage) {
+                onProgress(evt.progress, evt.stage);
+              }
+              if (evt.ok === true) {
+                flashOk = true;
+              } else if (evt.ok === false) {
+                flashError = evt.error || 'Flashing failed on server.';
+              }
+            } catch {
+              // ignore partial JSON line
+            }
+          }
+        }
+      } catch (err) {
+        flashError = err instanceof Error ? err.message : 'Network error calling flash endpoint';
+      }
+
+      if (!flashOk) {
+        appendLog('ERR', flashError || 'Firmata flash failed.');
+        return { ok: false, error: flashError || 'Firmata flash failed.' };
+      }
+
+      appendLog('SYS', 'Flash complete. Running Web Serial 0xF9 Firmata handshake at 57600 baud...');
+      onProgress(95, 'Verifying 0xF9 Firmata handshake at 57600 baud...');
+      setBaudRate(57600);
+
+      // Try existing granted port first; if none granted yet, prompt requestPort()
+      let handshake = await client.connect(57600, true);
+      if (handshake.outcome === 'DISCONNECTED') {
+        handshake = await client.connect(57600, false);
+      }
+
+      if (handshake.outcome === 'CONNECTED') {
+        setDemoMode(false);
+        setWizardState('CONNECTED');
+        setStep2Flashed(true);
+        setSmartJumpedToStep2(false);
+        onProgress(100, 'StandardFirmata v2.5+ verified at 57600 baud');
+        return { ok: true };
+      }
+
+      const msg =
+        handshake.outcome === 'NO_FIRMATA'
+          ? 'Flash finished, but 0xF9 handshake timed out. Wait 1s or tap Reset and retry.'
+          : 'Flash succeeded! Grant USB port access when prompted to complete the 0xF9 handshake.';
+      appendLog('ERR', msg);
+      return { ok: false, error: msg };
+    },
+    [appendLog, client, detectedServerPort]
+  );
 
   const toggleDemoMode = useCallback(
     (enabled: boolean) => {
@@ -218,7 +532,6 @@ export function useDueBoard() {
         const next = { ...prev };
         let anyUpdated = false;
 
-        // Simulate A0..A11 if configured as ANALOG
         for (let ch = 0; ch < 12; ch++) {
           const id = `A${ch}`;
           const st = next[id];
@@ -242,7 +555,6 @@ export function useDueBoard() {
           next[id] = { ...st, value: raw, history, minRaw, maxRaw };
         }
 
-        // Simulate DAC Sine Test if enabled
         for (const dacId of ['DAC0', 'DAC1']) {
           const st = next[dacId];
           if (st && st.mode === 'DAC' && st.dacSineEnabled) {
@@ -252,7 +564,6 @@ export function useDueBoard() {
           }
         }
 
-        // Periodic simulated digital input toggle every ~2s on INPUT pins in Demo Mode
         if (tick % 40 === 0) {
           for (const pin of ARDUINO_DUE_PINS) {
             if (pin.firmataPin === null) continue;
@@ -304,8 +615,7 @@ export function useDueBoard() {
       if (!pin || pin.firmataPin === null) return;
 
       const prevState = pinStatesRef.current[pinId];
-      const defaultVal =
-        mode === 'INPUT_PULLUP' ? 1 : mode === 'DAC' ? 2048 : 0;
+      const defaultVal = mode === 'INPUT_PULLUP' ? 1 : mode === 'DAC' ? 2048 : 0;
 
       setPinStates((prev) => ({
         ...prev,
@@ -464,9 +774,11 @@ export function useDueBoard() {
     setLogs([]);
   }, []);
 
-  const isBoardPowered = connectionStatus === 'connected' || connectionStatus === 'handshaking' || demoMode;
+  const isBoardPowered =
+    connectionStatus === 'connected' || connectionStatus === 'handshaking' || demoMode;
 
   return {
+    serialSupported,
     pinStates,
     selectedPinId,
     setSelectedPinId,
@@ -484,6 +796,18 @@ export function useDueBoard() {
     disconnectSerial,
     reconnectSerial,
     dismissDisconnect,
+    wizardState,
+    wizardOpen,
+    setWizardOpen,
+    wizardStep,
+    setWizardStep,
+    step1Verified,
+    step2Flashed,
+    smartJumpedToStep2,
+    detectedServerPort,
+    openSetupWizard,
+    verifyHardwareStep1,
+    flashFirmataStep2,
     setPinMode,
     setPinValue,
     pulsePin500ms,
