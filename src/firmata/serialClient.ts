@@ -88,26 +88,15 @@ export class FirmataSerialClient {
       }
     } else {
       try {
-        selectedPort = await navigator.serial.requestPort({
-          filters: [
-            { usbVendorId: 0x2341 },
-            { usbVendorId: 0x2a03 },
-          ],
-        });
+        selectedPort = await navigator.serial.requestPort();
       } catch (err) {
         const error = err as Error;
         if (error.name === 'NotFoundError') {
+          this.callbacks.onLog('SYS', 'USB port picker closed without selecting a device.');
           return { outcome: 'DISCONNECTED', reason: 'Port picker dismissed' };
         }
-        try {
-          selectedPort = await navigator.serial.requestPort();
-        } catch (err2) {
-          const error2 = err2 as Error;
-          if (error2.name !== 'NotFoundError') {
-            this.callbacks.onLog('ERR', `Port selection failed: ${error2.message}`);
-          }
-          return { outcome: 'DISCONNECTED', reason: error2.message };
-        }
+        this.callbacks.onLog('ERR', `Port selection failed (${error.name}): ${error.message}`);
+        return { outcome: 'DISCONNECTED', reason: `${error.name}: ${error.message}` };
       }
     }
 

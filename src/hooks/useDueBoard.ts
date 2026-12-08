@@ -400,8 +400,10 @@ export function useDueBoard() {
     ok: boolean;
     error?: string;
     needsPortGrant?: boolean;
+    dismissed?: boolean;
   }> => {
     setBaudRate(57600);
+    appendLog('SYS', 'Requesting USB serial port permission for 0xF9 handshake @ 57600 baud...');
     const handshake = await client.connect(57600, false);
     if (handshake.outcome === 'CONNECTED') {
       setDemoMode(false);
@@ -416,12 +418,20 @@ export function useDueBoard() {
         error: '0xF9 handshake timed out. Wait 1s or tap Reset on the Due and retry.',
       };
     }
+    if (handshake.reason === 'Port picker dismissed') {
+      return {
+        ok: false,
+        needsPortGrant: true,
+        dismissed: true,
+        error: 'No port was selected in the browser prompt. Click again and select your Arduino Due port.',
+      };
+    }
     return {
       ok: false,
       needsPortGrant: true,
-      error: 'Select the Arduino Due Programming Port in the browser prompt to complete the 0xF9 handshake.',
+      error: handshake.reason || 'Failed to open Web Serial port.',
     };
-  }, [client]);
+  }, [appendLog, client]);
 
   const flashFirmataStep2 = useCallback(
     async (

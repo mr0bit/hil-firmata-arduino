@@ -27,7 +27,12 @@ interface SetupWizardProps {
   onFlashStep2: (
     onProgress: (pct: number, stage: string) => void
   ) => Promise<{ ok: boolean; error?: string; needsPortGrant?: boolean; notice?: string }>;
-  onAuthorizeStep2: () => Promise<{ ok: boolean; error?: string; needsPortGrant?: boolean }>;
+  onAuthorizeStep2: () => Promise<{
+    ok: boolean;
+    error?: string;
+    needsPortGrant?: boolean;
+    dismissed?: boolean;
+  }>;
   onFinishWizard: () => void;
 }
 
@@ -113,6 +118,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const [step1Error, setStep1Error] = useState<string | null>(null);
 
   const [flashing, setFlashing] = useState(false);
+  const [authorizing, setAuthorizing] = useState(false);
   const [flashPct, setFlashPct] = useState(0);
   const [flashStage, setFlashStage] = useState('Preparing flash...');
   const [needsPortGrant, setNeedsPortGrant] = useState(false);
@@ -164,16 +170,23 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   };
 
   const handleAuthorizeUsb = async () => {
+    setAuthorizing(true);
     setStep2Error(null);
+    setStep2Notice('Waiting for USB port selection and 0xF9 Firmata handshake...');
     const res = await onAuthorizeStep2();
+    setAuthorizing(false);
     if (res.ok) {
       setNeedsPortGrant(false);
       setStep2Notice(null);
       return;
     }
-    if (res.needsPortGrant) {
-      setStep2Notice(res.error || 'Select the Arduino Due Programming Port in the browser prompt.');
+    if (res.dismissed) {
+      setStep2Notice(
+        res.error ||
+          'No port was selected in the browser prompt. Click again and select your Arduino Due port.'
+      );
     } else {
+      setStep2Notice(null);
       setStep2Error(res.error || '0xF9 verification failed.');
     }
   };
@@ -495,10 +508,20 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleAuthorizeUsb()}
-                    className="w-full h-10 px-4 rounded-lg bg-[#005C7A] hover:bg-[#004a63] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    disabled={authorizing}
+                    className="w-full h-10 px-4 rounded-lg bg-[#005C7A] hover:bg-[#004a63] disabled:opacity-80 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
-                    <Usb className="w-4 h-4" />
-                    <span>Authorize USB & Verify (0xF9)</span>
+                    {authorizing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Authorizing USB &amp; Verifying 0xF9...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Usb className="w-4 h-4" />
+                        <span>Authorize USB &amp; Verify (0xF9)</span>
+                      </>
+                    )}
                   </button>
                 ) : (
                   <button
