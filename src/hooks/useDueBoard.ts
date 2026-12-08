@@ -396,10 +396,37 @@ export function useDueBoard() {
     };
   }, [appendLog, checkServerBoardPorts, serialSupported]);
 
+  const verifyFirmataHandshakeStep2 = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+    needsPortGrant?: boolean;
+  }> => {
+    setBaudRate(57600);
+    const handshake = await client.connect(57600, false);
+    if (handshake.outcome === 'CONNECTED') {
+      setDemoMode(false);
+      setWizardState('CONNECTED');
+      setStep2Flashed(true);
+      setSmartJumpedToStep2(false);
+      return { ok: true };
+    }
+    if (handshake.outcome === 'NO_FIRMATA') {
+      return {
+        ok: false,
+        error: '0xF9 handshake timed out. Wait 1s or tap Reset on the Due and retry.',
+      };
+    }
+    return {
+      ok: false,
+      needsPortGrant: true,
+      error: 'Select the Arduino Due Programming Port in the browser prompt to complete the 0xF9 handshake.',
+    };
+  }, [client]);
+
   const flashFirmataStep2 = useCallback(
     async (
       onProgress: (pct: number, stage: string) => void
-    ): Promise<{ ok: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; error?: string; needsPortGrant?: boolean; notice?: string }> => {
       if (client.isOpen) {
         await client.disconnect();
       }
@@ -469,11 +496,8 @@ export function useDueBoard() {
       onProgress(95, 'Verifying 0xF9 Firmata handshake at 57600 baud...');
       setBaudRate(57600);
 
-      // Try existing granted port first; if none granted yet, prompt requestPort()
-      let handshake = await client.connect(57600, true);
-      if (handshake.outcome === 'DISCONNECTED') {
-        handshake = await client.connect(57600, false);
-      }
+      // Only try already-granted port here (requestPort requires a fresh user click)
+      const handshake = await client.connect(57600, true);
 
       if (handshake.outcome === 'CONNECTED') {
         setDemoMode(false);
@@ -484,12 +508,16 @@ export function useDueBoard() {
         return { ok: true };
       }
 
-      const msg =
-        handshake.outcome === 'NO_FIRMATA'
-          ? 'Flash finished, but 0xF9 handshake timed out. Wait 1s or tap Reset and retry.'
-          : 'Flash succeeded! Grant USB port access when prompted to complete the 0xF9 handshake.';
-      appendLog('ERR', msg);
-      return { ok: false, error: msg };
+      if (handshake.outcome === 'NO_FIRMATA') {
+        const msg = 'Flash finished, but 0xF9 handshake timed out. Wait 1s or tap Reset and retry.';
+        appendLog('ERR', msg);
+        return { ok: false, error: msg };
+      }
+
+      const notice =
+        'StandardFirmata flashed successfully! Click below to select the USB port and verify the 0xF9 handshake.';
+      appendLog('SYS', notice);
+      return { ok: false, needsPortGrant: true, notice };
     },
     [appendLog, client, detectedServerPort]
   );
@@ -808,6 +836,7 @@ export function useDueBoard() {
     openSetupWizard,
     verifyHardwareStep1,
     flashFirmataStep2,
+    verifyFirmataHandshakeStep2,
     setPinMode,
     setPinValue,
     pulsePin500ms,

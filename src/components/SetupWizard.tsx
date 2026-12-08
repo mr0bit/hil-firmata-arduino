@@ -26,7 +26,8 @@ interface SetupWizardProps {
   onVerifyStep1: () => Promise<{ ok: boolean; error?: string; port?: ServerPortInfo | null }>;
   onFlashStep2: (
     onProgress: (pct: number, stage: string) => void
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; needsPortGrant?: boolean; notice?: string }>;
+  onAuthorizeStep2: () => Promise<{ ok: boolean; error?: string; needsPortGrant?: boolean }>;
   onFinishWizard: () => void;
 }
 
@@ -103,6 +104,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   onContinueDemo,
   onVerifyStep1,
   onFlashStep2,
+  onAuthorizeStep2,
   onFinishWizard,
 }) => {
   const [hoveredCallout, setHoveredCallout] = useState<'A' | 'B' | 'C' | null>(null);
@@ -113,6 +115,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const [flashing, setFlashing] = useState(false);
   const [flashPct, setFlashPct] = useState(0);
   const [flashStage, setFlashStage] = useState('Preparing flash...');
+  const [needsPortGrant, setNeedsPortGrant] = useState(false);
+  const [step2Notice, setStep2Notice] = useState<string | null>(null);
   const [step2Error, setStep2Error] = useState<string | null>(null);
 
   if (!open) return null;
@@ -135,6 +139,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setFlashing(true);
     setFlashPct(5);
     setFlashStage('Connecting to backend flasher...');
+    setStep2Notice(null);
     setStep2Error(null);
 
     const res = await onFlashStep2((pct, stage) => {
@@ -143,8 +148,33 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     });
 
     setFlashing(false);
-    if (!res.ok) {
+    if (res.ok) {
+      setNeedsPortGrant(false);
+      return;
+    }
+    if (res.needsPortGrant) {
+      setNeedsPortGrant(true);
+      setStep2Notice(
+        res.notice ||
+          'StandardFirmata flashed successfully! Authorize the USB port below to verify the 0xF9 handshake.'
+      );
+    } else {
       setStep2Error(res.error || 'Firmata flashing failed.');
+    }
+  };
+
+  const handleAuthorizeUsb = async () => {
+    setStep2Error(null);
+    const res = await onAuthorizeStep2();
+    if (res.ok) {
+      setNeedsPortGrant(false);
+      setStep2Notice(null);
+      return;
+    }
+    if (res.needsPortGrant) {
+      setStep2Notice(res.error || 'Select the Arduino Due Programming Port in the browser prompt.');
+    } else {
+      setStep2Error(res.error || '0xF9 verification failed.');
     }
   };
 
@@ -403,6 +433,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                     </div>
                   </div>
 
+                  {step2Notice && !step2Flashed && (
+                    <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] leading-relaxed text-emerald-900 flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0 mt-0.5 stroke-[2.5]" />
+                      <span>{step2Notice}</span>
+                    </div>
+                  )}
+
                   {step2Error && (
                     <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-[11px] leading-relaxed text-red-800">
                       {step2Error}
@@ -454,6 +491,15 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                       </div>
                     </div>
                   </div>
+                ) : needsPortGrant ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleAuthorizeUsb()}
+                    className="w-full h-10 px-4 rounded-lg bg-[#005C7A] hover:bg-[#004a63] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Usb className="w-4 h-4" />
+                    <span>Authorize USB & Verify (0xF9)</span>
+                  </button>
                 ) : (
                   <button
                     type="button"

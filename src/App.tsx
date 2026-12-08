@@ -110,6 +110,7 @@ export function App(): React.ReactElement {
         }}
         onVerifyStep1={board.verifyHardwareStep1}
         onFlashStep2={board.flashFirmataStep2}
+        onAuthorizeStep2={board.verifyFirmataHandshakeStep2}
         onFinishWizard={() => board.setWizardOpen(false)}
       />
     </div>
