@@ -64,22 +64,35 @@ export function isWebSerialSupported(): boolean {
   );
 }
 
+export function isStaticPublicDemo(): boolean {
+  const envDemo = import.meta.env.VITE_PUBLIC_DEMO === 'true';
+  const queryDemo =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('demo') === '1';
+  return envDemo || queryDemo;
+}
+
 export function useDueBoard() {
   const serialSupported = isWebSerialSupported();
+  const publicDemo = isStaticPublicDemo();
   const [boardId, setBoardId] = useState<BoardId>('due');
   const [autoDetectedBoardId, setAutoDetectedBoardId] = useState<BoardId | null>(null);
   const boardSpec = BOARD_SPECS[boardId];
 
   const [pinStates, setPinStates] = useState<Record<string, PinRuntimeState>>(() =>
-    createInitialPinStatesForBoard(BOARD_SPECS.due)
+    createInitialPinStatesForBoard(BOARD_SPECS.due, publicDemo)
   );
-  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
-  const [watchlist, setWatchlist] = useState<string[]>([]);
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(() =>
+    publicDemo ? 'A0' : null
+  );
+  const [watchlist, setWatchlist] = useState<string[]>(() =>
+    publicDemo ? ['D13', 'A0', 'A1'] : []
+  );
   const [baudRate, setBaudRate] = useState<number>(57600);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('offline');
   const [portLabel, setPortLabel] = useState<string>('');
   const [firmwareLabel, setFirmwareLabel] = useState<string>('StandardFirmata');
-  const [demoMode, setDemoMode] = useState<boolean>(false);
+  const [demoMode, setDemoMode] = useState<boolean>(publicDemo);
 
   const [wizardState, setWizardState] = useState<WizardState>(
     serialSupported ? 'DISCONNECTED' : 'UNSUPPORTED_BROWSER'
@@ -91,12 +104,14 @@ export function useDueBoard() {
   const [smartJumpedToStep2, setSmartJumpedToStep2] = useState<boolean>(false);
   const [detectedServerPort, setDetectedServerPort] = useState<ServerPortInfo | null>(null);
 
-  const [logs, setLogs] = useState<ConsoleEntry[]>([
+  const [logs, setLogs] = useState<ConsoleEntry[]>(() => [
     {
       id: 'init-1',
       timestamp: nowTimeStr(),
       direction: 'SYS',
-      message: 'DUE//TWIN ready. Connect an Arduino Due, Mega 2560, or Uno R3 running StandardFirmata v2.5+ or enable Demo Mode.',
+      message: publicDemo
+        ? 'DUE//TWIN Live Demo active (simulated hardware). Switch boards in the header or connect a StandardFirmata board in Chrome/Edge.'
+        : 'DUE//TWIN ready. Connect an Arduino Due, Mega 2560, or Uno R3 running StandardFirmata v2.5+ or enable Demo Mode.',
     },
   ]);
 
@@ -260,8 +275,33 @@ export function useDueBoard() {
   );
 
   const checkServerBoardPorts = useCallback(async (): Promise<ServerBoardCheckResult> => {
+    if (publicDemo) {
+      return {
+        ok: false,
+        error:
+          'This hosted Live Demo runs without the local flashing server. Enjoy Demo Mode here, or run hil-server locally for USB auto-detection and Firmata flashing.',
+        detectedBoardId: null,
+        hasProgrammingPort: false,
+        hasNativePort: false,
+        recommendedPort: null,
+        ports: [],
+      };
+    }
     try {
       const res = await fetch('/api/board/check', { cache: 'no-store' });
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        return {
+          ok: false,
+          error:
+            'Local flashing backend (/api/board/check) is unavailable in static demo hosting. Run hil-server locally for server-side flashing.',
+          detectedBoardId: null,
+          hasProgrammingPort: false,
+          hasNativePort: false,
+          recommendedPort: null,
+          ports: [],
+        };
+      }
       const data = (await res.json()) as ServerBoardCheckResult;
       setDetectedServerPort(data.recommendedPort ?? null);
       if (data.detectedBoardId) {
@@ -285,12 +325,16 @@ export function useDueBoard() {
         ports: [],
       };
     }
-  }, [switchBoardInternal]);
+  }, [publicDemo, switchBoardInternal]);
 
   // Initial load probe
   useEffect(() => {
     if (initRanRef.current) return;
     initRanRef.current = true;
+
+    if (publicDemo) {
+      return;
+    }
 
     void (async () => {
       if (!serialSupported) {
@@ -344,7 +388,7 @@ export function useDueBoard() {
 
       setWizardState('DISCONNECTED');
     })();
-  }, [baudRate, checkServerBoardPorts, client, serialSupported, switchBoardInternal]);
+  }, [baudRate, checkServerBoardPorts, client, publicDemo, serialSupported, switchBoardInternal]);
 
   const connectSerial = useCallback(async () => {
     if (!serialSupported) {
@@ -399,7 +443,10 @@ export function useDueBoard() {
       setWizardStep(1);
       setWizardOpen(true);
     }
-  }, [baudRate, checkServerBoardPorts, client, serialSupported, switchBoardInternal]);
+    return () => {
+      // no-op cleanup
+    };
+  }, [baudRate, checkServerBoardPorts, client, publicDemo, serialSupported, switchBoardInternal]);
 
   const disconnectSerial = useCallback(async () => {
     await client.disconnect();
@@ -547,6 +594,11 @@ export function useDueBoard() {
       let flashError: string | undefined;
 
       try {
+        if (publicDemo) {
+          throw new Error(
+            'Server-side Firmata flashing requires running hil-server locally with arduino-cli.'
+          );
+        }
         const res = await fetch('/api/board/flash-firmata', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -556,8 +608,11 @@ export function useDueBoard() {
           }),
         });
 
-        if (!res.body) {
-          throw new Error('Server returned empty flash stream');
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || contentType.includes('text/html') || !res.body) {
+          throw new Error(
+            'Flashing endpoint unavailable in static demo hosting. Run hil-server locally to flash StandardFirmata.'
+          );
         }
 
         const reader = res.body.getReader();
@@ -628,7 +683,7 @@ export function useDueBoard() {
       appendLog('SYS', notice);
       return { ok: false, needsPortGrant: true, notice };
     },
-    [appendLog, client, detectedServerPort]
+    [appendLog, client, detectedServerPort, publicDemo]
   );
 
   const toggleDemoMode = useCallback(

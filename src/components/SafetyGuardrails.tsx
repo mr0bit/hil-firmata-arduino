@@ -21,7 +21,7 @@ export const SafetyGuardrails: React.FC<SafetyGuardrailsProps> = ({
 }) => {
   return (
     <>
-      {!serialSupported && (
+      {!serialSupported && !demoMode && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between gap-3 text-xs text-amber-900">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />

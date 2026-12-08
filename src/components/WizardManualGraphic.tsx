@@ -12,16 +12,18 @@ interface WizardManualGraphicProps {
  * line-art SVGs (`#2D3134` strokes, `#D95D39` accents) for Mega 2560 and Uno Step 1.
  */
 export const WizardManualGraphic: React.FC<WizardManualGraphicProps> = ({ boardId, step }) => {
+  const base = import.meta.env.BASE_URL;
+
   if (boardId === 'due') {
-    const src =
+    const file =
       step === 1
-        ? '/assets/wizard/step-1-usb.png'
+        ? 'assets/wizard/step-1-usb.png'
         : step === 2
-          ? '/assets/wizard/step-2-flash.png'
-          : '/assets/wizard/step-3-ready.png';
+          ? 'assets/wizard/step-2-flash.png'
+          : 'assets/wizard/step-3-ready.png';
     return (
       <img
-        src={src}
+        src={`${base}${file}`}
         alt={`Arduino Due step ${step} diagram`}
         className="w-full max-h-[265px] object-contain select-none pointer-events-none"
       />
@@ -29,11 +31,11 @@ export const WizardManualGraphic: React.FC<WizardManualGraphicProps> = ({ boardI
   }
 
   if (boardId === 'uno' && step > 1) {
-    const src =
-      step === 2 ? '/assets/wizard/uno-step-2-flash.png' : '/assets/wizard/uno-step-3-ready.png';
+    const file =
+      step === 2 ? 'assets/wizard/uno-step-2-flash.png' : 'assets/wizard/uno-step-3-ready.png';
     return (
       <img
-        src={src}
+        src={`${base}${file}`}
         alt={`Arduino Uno R3 step ${step} diagram`}
         className="w-full max-h-[265px] object-contain select-none pointer-events-none"
       />
