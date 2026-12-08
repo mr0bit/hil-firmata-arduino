@@ -110,6 +110,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
   const callouts = step === 1 ? STEP1_CALLOUTS : STEP2_CALLOUTS;
 
+  const isInsecureOrigin =
+    typeof window !== 'undefined' && !window.isSecureContext;
+  const currentOrigin =
+    typeof window !== 'undefined' ? window.location.origin : '';
+
   const step1Checklist = [
     {
       text: 'Compatible Browser (Chrome, Edge, or Opera)',
@@ -262,7 +267,48 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                     ))}
                   </ul>
 
-                  {step1Error && (
+                  {(!serialSupported || wizardState === 'UNSUPPORTED_BROWSER') && (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-[11px] leading-relaxed text-amber-950 space-y-1.5">
+                      <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>
+                          {isInsecureOrigin
+                            ? 'Troubleshooting: Web Serial blocked on plain HTTP LAN'
+                            : 'Troubleshooting: Browser lacks Web Serial API'}
+                        </span>
+                      </div>
+                      {isInsecureOrigin ? (
+                        <p className="text-amber-900">
+                          You opened <code className="font-mono bg-amber-100 px-1 rounded">{currentOrigin}</code> over plain HTTP. Browsers only allow{' '}
+                          <code className="font-mono">navigator.serial</code> on{' '}
+                          <code className="font-mono font-semibold">http://localhost:3000</code> or{' '}
+                          <code className="font-mono font-semibold">https://</code>.
+                        </p>
+                      ) : (
+                        <p className="text-amber-900">
+                          This browser does not expose <code className="font-mono">navigator.serial</code> (Firefox/Safari/embedded views are unsupported).
+                        </p>
+                      )}
+                      <ul className="list-disc pl-4 space-y-0.5 text-amber-900">
+                        <li>
+                          <strong>On this PC:</strong> open{' '}
+                          <a
+                            href="http://localhost:3000"
+                            className="font-mono underline font-semibold text-[#005C7A] hover:text-[#00445b]"
+                          >
+                            http://localhost:3000
+                          </a>{' '}
+                          in Chrome or Edge.
+                        </li>
+                        <li>
+                          <strong>From a LAN device:</strong> click{' '}
+                          <strong>Continue in Demo Mode</strong> below to test the UI.
+                        </li>
+                      </ul>
+                    </div>
+                  )}
+
+                  {step1Error && serialSupported && (
                     <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
                       {step1Error}
                     </div>
