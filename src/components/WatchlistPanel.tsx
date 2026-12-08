@@ -1,15 +1,12 @@
 import React from 'react';
 import { Pin, X } from 'lucide-react';
-import {
-  formatModeShort,
-  PIN_BY_ID,
-  rawAdcToVolts,
-  rawDacToVolts,
-} from '../data/duePins';
+import { BoardSpec, rawAdcToVoltsForBoard } from '../data/boards';
+import { formatModeShort, rawDacToVolts } from '../data/duePins';
 import { PinRuntimeState } from '../types/due';
 import { Sparkline } from './Sparkline';
 
 interface WatchlistPanelProps {
+  spec: BoardSpec;
   watchlist: string[];
   pinStates: Record<string, PinRuntimeState>;
   selectedPinId: string | null;
@@ -20,6 +17,7 @@ interface WatchlistPanelProps {
 }
 
 export const WatchlistPanel: React.FC<WatchlistPanelProps> = ({
+  spec,
   watchlist,
   pinStates,
   selectedPinId,
@@ -55,7 +53,7 @@ export const WatchlistPanel: React.FC<WatchlistPanelProps> = ({
           </p>
         ) : (
           watchlist.map((pinId) => {
-            const pin = PIN_BY_ID.get(pinId);
+            const pin = spec.pinById.get(pinId);
             const st = pinStates[pinId];
             if (!pin || !st) return null;
             const isSelected = selectedPinId === pinId;
@@ -134,7 +132,8 @@ export const WatchlistPanel: React.FC<WatchlistPanelProps> = ({
                         <div className="w-14">
                           <Sparkline
                             values={st.history}
-                            maxVal={4095}
+                            maxVal={spec.maxAdc}
+                            vRef={spec.logicVoltage}
                             width={56}
                             height={20}
                             showAxes={false}
@@ -142,7 +141,7 @@ export const WatchlistPanel: React.FC<WatchlistPanelProps> = ({
                           />
                         </div>
                         <span className="font-mono text-[11px] font-semibold text-amber-700 tabular-nums">
-                          {rawAdcToVolts(st.value).toFixed(2)}V
+                          {rawAdcToVoltsForBoard(st.value, spec).toFixed(2)}V
                         </span>
                       </div>
                     )}

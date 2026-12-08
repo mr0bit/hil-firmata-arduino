@@ -9,17 +9,22 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { ServerPortInfo, WizardState } from '../types/due';
+import { BOARD_LIST, BoardSpec } from '../data/boards';
+import { BoardId, ServerPortInfo, WizardState } from '../types/due';
+import { WizardManualGraphic } from './WizardManualGraphic';
 
 interface SetupWizardProps {
   open: boolean;
   step: 1 | 2 | 3;
+  boardSpec: BoardSpec;
+  autoDetectedBoardId: BoardId | null;
   wizardState: WizardState;
   serialSupported: boolean;
   step1Verified: boolean;
   step2Flashed: boolean;
   smartJumpedToStep2: boolean;
   detectedPort: ServerPortInfo | null;
+  onSelectBoard: (boardId: BoardId) => void;
   onStepChange: (step: 1 | 2 | 3) => void;
   onClose: () => void;
   onContinueDemo: () => void;
@@ -43,17 +48,49 @@ interface CalloutHotspot {
   yPct: number;
 }
 
-const STEP1_CALLOUTS: CalloutHotspot[] = [
-  { key: 'A', label: 'Programming Port', xPct: 36, yPct: 50 },
-  { key: 'B', label: 'Micro-USB Cable', xPct: 21, yPct: 71 },
-  { key: 'C', label: 'Native USB (Skip)', xPct: 47, yPct: 67 },
-];
+function getStep1Callouts(boardId: BoardId): CalloutHotspot[] {
+  if (boardId === 'due') {
+    return [
+      { key: 'A', label: 'Programming Port', xPct: 36, yPct: 50 },
+      { key: 'B', label: 'Micro-USB Cable', xPct: 21, yPct: 71 },
+      { key: 'C', label: 'Native USB (Skip)', xPct: 47, yPct: 67 },
+    ];
+  }
+  if (boardId === 'mega') {
+    return [
+      { key: 'A', label: 'USB Type-B Port', xPct: 36, yPct: 44 },
+      { key: 'B', label: 'USB-B Data Cable', xPct: 24, yPct: 68 },
+      { key: 'C', label: '16U2 USB Bridge', xPct: 48, yPct: 41 },
+    ];
+  }
+  return [
+    { key: 'A', label: 'USB Type-B Port', xPct: 40, yPct: 44 },
+    { key: 'B', label: 'USB-B Data Cable', xPct: 24, yPct: 68 },
+    { key: 'C', label: '16U2 USB Bridge', xPct: 52, yPct: 41 },
+  ];
+}
 
-const STEP2_CALLOUTS: CalloutHotspot[] = [
-  { key: 'A', label: 'StandardFirmata v2.5+', xPct: 27, yPct: 31 },
-  { key: 'B', label: '57600 Baud USB Link', xPct: 42, yPct: 77 },
-  { key: 'C', label: 'TX / RX Activity LEDs', xPct: 57, yPct: 62 },
-];
+function getStep2Callouts(boardId: BoardId): CalloutHotspot[] {
+  if (boardId === 'due') {
+    return [
+      { key: 'A', label: 'StandardFirmata v2.5+', xPct: 27, yPct: 31 },
+      { key: 'B', label: '57600 Baud USB Link', xPct: 42, yPct: 77 },
+      { key: 'C', label: 'TX / RX Activity LEDs', xPct: 57, yPct: 62 },
+    ];
+  }
+  if (boardId === 'mega') {
+    return [
+      { key: 'A', label: 'StandardFirmata v2.5+', xPct: 24, yPct: 28 },
+      { key: 'B', label: '57600 Baud USB Link', xPct: 30, yPct: 78 },
+      { key: 'C', label: 'TX / RX Activity LEDs', xPct: 58, yPct: 56 },
+    ];
+  }
+  return [
+    { key: 'A', label: 'StandardFirmata v2.5+', xPct: 29, yPct: 31 },
+    { key: 'B', label: '57600 Baud USB Link', xPct: 36, yPct: 76 },
+    { key: 'C', label: 'TX / RX Activity LEDs', xPct: 66, yPct: 58 },
+  ];
+}
 
 interface ChecklistItem {
   text: string;
@@ -98,12 +135,15 @@ const DependencyChecklist: React.FC<{ items: ChecklistItem[] }> = ({ items }) =>
 export const SetupWizard: React.FC<SetupWizardProps> = ({
   open,
   step,
+  boardSpec,
+  autoDetectedBoardId,
   wizardState,
   serialSupported,
   step1Verified,
   step2Flashed,
   smartJumpedToStep2,
   detectedPort,
+  onSelectBoard,
   onStepChange,
   onClose,
   onContinueDemo,
@@ -183,7 +223,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     if (res.dismissed) {
       setStep2Notice(
         res.error ||
-          'No port was selected in the browser prompt. Click again and select your Arduino Due port.'
+          'No port was selected in the browser prompt. Click again and select your Arduino port.'
       );
     } else {
       setStep2Notice(null);
@@ -191,13 +231,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     }
   };
 
-  const callouts = step === 1 ? STEP1_CALLOUTS : STEP2_CALLOUTS;
+  const callouts =
+    step === 1 ? getStep1Callouts(boardSpec.id) : getStep2Callouts(boardSpec.id);
 
-  const isInsecureOrigin =
-    typeof window !== 'undefined' && !window.isSecureContext;
-  const currentOrigin =
-    typeof window !== 'undefined' ? window.location.origin : '';
-
+  const isInsecureOrigin = typeof window !== 'undefined' && !window.isSecureContext;
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const browserWarn = !serialSupported || wizardState === 'UNSUPPORTED_BROWSER';
   const hasAnyUsbPort = Boolean(detectedPort);
 
@@ -209,15 +247,22 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       warnTitle: 'Web Serial unavailable on this browser or plain HTTP origin — see troubleshooting below',
     },
     {
-      text: 'Arduino Due plugged into Programming USB port',
+      text:
+        boardSpec.id === 'due'
+          ? 'Arduino Due plugged into Programming USB port'
+          : `${boardSpec.name} plugged into USB Type-B port`,
       done: step1Verified,
       warn: !step1Verified,
-      warnTitle: detectedPort?.isNativePort
-        ? `Native USB (${detectedPort.address}) detected — move cable to Programming Port (A)`
-        : 'Programming USB port not verified yet — plug into port (A) and click Check Connection',
+      warnTitle:
+        boardSpec.id === 'due' && detectedPort?.isNativePort
+          ? `Native USB (${detectedPort.address}) detected — move cable to Programming Port (A)`
+          : 'USB port not verified yet — connect board and click Check Connection',
     },
     {
-      text: 'Data-capable Micro-USB cable detected',
+      text:
+        boardSpec.id === 'due'
+          ? 'Data-capable Micro-USB cable detected'
+          : 'Data-capable USB Type-B cable detected',
       done: step1Verified || hasAnyUsbPort,
       warn: !step1Verified && !hasAnyUsbPort,
       warnTitle: 'No USB serial port detected yet — check cable and click Check Connection',
@@ -226,10 +271,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
   const step2Checklist: ChecklistItem[] = [
     {
-      text: 'Programming Port USB link verified',
+      text:
+        boardSpec.id === 'due'
+          ? 'Programming Port USB link verified'
+          : `${boardSpec.shortName} USB serial link verified`,
       done: step1Verified,
       warn: !step1Verified,
-      warnTitle: 'Verify Programming USB port in Step 1 first',
+      warnTitle: 'Verify USB connection in Step 1 first',
     },
     {
       text: 'StandardFirmata v2.5+ firmware verified (0xF9)',
@@ -244,14 +292,14 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="Arduino Due Setup Manual"
+      aria-label={`${boardSpec.name} Setup Manual`}
     >
       <div className="w-full max-w-3xl bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
         {/* Technical Manual Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-white">
-          <div className="flex items-center gap-3">
+        <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <span className="font-mono text-xs font-bold tracking-widest uppercase text-[#0F172A]">
-              ARDUINO DUE SETUP MANUAL
+              {boardSpec.name.toUpperCase()} SETUP MANUAL
             </span>
             <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono text-[11px] font-semibold text-slate-600">
               Step {step} of 3
@@ -263,33 +311,53 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close setup wizard"
-            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Board Switcher Pills */}
+            <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+              {BOARD_LIST.map((b) => {
+                const active = b.id === boardSpec.id;
+                const isAuto = autoDetectedBoardId === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      setStep1Error(null);
+                      setStep2Error(null);
+                      onSelectBoard(b.id);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[11px] font-mono font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {isAuto && <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" title="Auto-detected" />}
+                    <span>{b.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close setup wizard"
+              className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Body: Two-Column for Steps 1 & 2, Centered Hero for Step 3 */}
+        {/* Body */}
         {step < 3 ? (
           <div className="grid grid-cols-1 md:grid-cols-11 min-h-[380px]">
-            {/* Left Column (55% / 6 of 11 cols): Technical Diagram Canvas */}
+            {/* Left Column (55%) */}
             <div className="md:col-span-6 bg-[#F8FAFC] workbench-grid border-b md:border-b-0 md:border-r border-slate-200 p-4 flex flex-col justify-between">
               <div className="relative flex-1 flex items-center justify-center min-h-[250px]">
-                <img
-                  src={step === 1 ? '/assets/wizard/step-1-usb.png' : '/assets/wizard/step-2-flash.png'}
-                  alt={
-                    step === 1
-                      ? 'Arduino Due Programming USB connection diagram'
-                      : 'Arduino Due StandardFirmata flashing diagram'
-                  }
-                  className="w-full max-h-[265px] object-contain select-none pointer-events-none"
-                />
+                <WizardManualGraphic boardId={boardSpec.id} step={step} />
 
-                {/* Interactive Terracotta-Orange Callout Badges */}
                 {callouts.map((c) => {
                   const isActive = hoveredCallout === c.key;
                   return (
@@ -310,7 +378,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 })}
               </div>
 
-              {/* Legend Pills Underneath */}
+              {/* Legend Pills */}
               <div className="pt-3 flex flex-wrap items-center gap-1.5 justify-center">
                 {callouts.map((c) => {
                   const isActive = hoveredCallout === c.key;
@@ -335,27 +403,35 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               </div>
             </div>
 
-            {/* Right Column (45% / 5 of 11 cols): Instructions, Checklist & Gated CTA */}
+            {/* Right Column (45%) */}
             <div className="md:col-span-5 p-5 flex flex-col justify-between bg-white">
               {step === 1 ? (
                 <div className="space-y-4">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
-                      1. Hardware & USB Verification
+                      1. Hardware &amp; USB Verification
                     </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                      Plug a data-capable Micro-USB cable into the{' '}
-                      <strong className="text-slate-900">Programming Port (A)</strong> next to the
-                      barrel jack—not the Native USB port (C).
-                    </p>
+                    {boardSpec.id === 'due' ? (
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        Plug a data-capable Micro-USB cable into the{' '}
+                        <strong className="text-slate-900">Programming Port (A)</strong> next to the
+                        barrel jack—not the Native USB port (C).
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        Plug a data-capable USB Type-B cable into your{' '}
+                        <strong className="text-slate-900">{boardSpec.name} (A)</strong>. Click{' '}
+                        <strong>Check Connection</strong> to auto-detect the board.
+                      </p>
+                    )}
                   </div>
 
-                  {/* State-Reactive Dependency Checklist */}
                   <DependencyChecklist items={step1Checklist} />
 
                   {serialSupported &&
                     !step1Verified &&
                     !step1Error &&
+                    boardSpec.id === 'due' &&
                     detectedPort?.isNativePort &&
                     !detectedPort?.isProgrammingPort && (
                       <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
@@ -427,8 +503,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                     <p className="mt-1 text-xs leading-relaxed text-slate-600">
                       The server will compile and push{' '}
                       <strong className="font-mono text-slate-900">StandardFirmata v2.5+</strong>{' '}
-                      over the Programming Port (<strong className="font-mono">57600</strong> baud)
-                      automatically—no Arduino IDE needed.
+                      to your <strong className="text-slate-900">{boardSpec.name}</strong> (
+                      <strong className="font-mono">57600</strong> baud) automatically—no Arduino IDE
+                      needed.
                     </p>
                   </div>
 
@@ -436,13 +513,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
                   <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] font-mono text-slate-600 space-y-1">
                     <div>
-                      Target Port:{' '}
+                      Target Board:{' '}
                       <strong className="text-slate-900">
-                        {detectedPort?.address || 'Programming Port'}
+                        {boardSpec.name} ({detectedPort?.address || 'Auto USB'})
                       </strong>
                     </div>
                     <div>
-                      Protocol: <strong className="text-slate-900">Firmata 0xF9 @ 57600</strong>
+                      FQBN: <strong className="text-slate-900">{boardSpec.fqbn}</strong>
                     </div>
                   </div>
 
@@ -468,7 +545,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                     <div className="w-full py-2.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-center gap-2">
                       <Check className="w-4 h-4 text-[#10B981] stroke-[2.5]" />
                       <span>
-                        Hardware & Port Verified
+                        Hardware &amp; Port Verified
                         {detectedPort?.address ? ` (${detectedPort.address})` : ''}
                       </span>
                     </div>
@@ -567,15 +644,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               You&apos;re ready
             </h2>
             <p className="mt-1.5 text-sm text-slate-600">
-              Your Arduino Due is connected and running StandardFirmata v2.5+.
+              Your {boardSpec.name} is connected and running StandardFirmata v2.5+.
             </p>
 
             <div className="my-5 w-full max-w-sm rounded-xl bg-[#F8FAFC] workbench-grid border border-slate-200 p-4 flex items-center justify-center">
-              <img
-                src="/assets/wizard/step-3-ready.png"
-                alt="Arduino Due connected and ready"
-                className="w-full max-h-[210px] object-contain select-none"
-              />
+              <WizardManualGraphic boardId={boardSpec.id} step={3} />
             </div>
 
             <button
@@ -600,7 +673,6 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
           </button>
 
           <div className="flex items-center gap-3">
-            {/* Step Progress Dots */}
             <div className="hidden sm:flex items-center gap-1.5 mr-1">
               {[1, 2, 3].map((idx) => (
                 <span

@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { PIN_BY_ID } from './data/duePins';
 import { useDueBoard } from './hooks/useDueBoard';
 import { PinInspector } from './components/PinInspector';
 import { SafetyGuardrails } from './components/SafetyGuardrails';
@@ -14,12 +13,15 @@ export function App(): React.ReactElement {
   const [consoleExpanded, setConsoleExpanded] = useState(true);
 
   const selectedPin = board.selectedPinId
-    ? PIN_BY_ID.get(board.selectedPinId) ?? null
+    ? board.boardSpec.pinById.get(board.selectedPinId) ?? null
     : null;
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F8FAFC]">
       <TopBar
+        boardSpec={board.boardSpec}
+        autoDetectedBoardId={board.autoDetectedBoardId}
+        onSelectBoard={board.selectBoard}
         connectionStatus={board.connectionStatus}
         portLabel={board.portLabel}
         firmwareLabel={board.firmwareLabel}
@@ -43,6 +45,7 @@ export function App(): React.ReactElement {
       />
 
       <WorkbenchCanvas
+        spec={board.boardSpec}
         pinStates={board.pinStates}
         selectedPinId={board.selectedPinId}
         watchlist={board.watchlist}
@@ -61,6 +64,7 @@ export function App(): React.ReactElement {
           }}
         >
           <PinInspector
+            spec={board.boardSpec}
             pin={selectedPin}
             state={selectedPin ? board.pinStates[selectedPin.id] : undefined}
             isWatched={selectedPin ? board.watchlist.includes(selectedPin.id) : false}
@@ -75,6 +79,7 @@ export function App(): React.ReactElement {
           />
 
           <WatchlistPanel
+            spec={board.boardSpec}
             watchlist={board.watchlist}
             pinStates={board.pinStates}
             selectedPinId={board.selectedPinId}
@@ -96,12 +101,15 @@ export function App(): React.ReactElement {
       <SetupWizard
         open={board.wizardOpen}
         step={board.wizardStep}
+        boardSpec={board.boardSpec}
+        autoDetectedBoardId={board.autoDetectedBoardId}
         wizardState={board.wizardState}
         serialSupported={board.serialSupported}
         step1Verified={board.step1Verified}
         step2Flashed={board.step2Flashed}
         smartJumpedToStep2={board.smartJumpedToStep2}
         detectedPort={board.detectedServerPort}
+        onSelectBoard={board.selectBoard}
         onStepChange={board.setWizardStep}
         onClose={() => board.setWizardOpen(false)}
         onContinueDemo={() => {

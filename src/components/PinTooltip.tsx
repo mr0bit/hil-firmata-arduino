@@ -1,9 +1,10 @@
 import React from 'react';
-import { estimatePinVoltage } from '../data/duePins';
+import { BoardSpec, estimatePinVoltageForBoard } from '../data/boards';
 import { DuePinDef, PinRuntimeState } from '../types/due';
 
 interface PinTooltipProps {
   pin: DuePinDef;
+  spec: BoardSpec;
   state?: PinRuntimeState;
   screenX: number;
   screenY: number;
@@ -11,6 +12,7 @@ interface PinTooltipProps {
 
 export const PinTooltip: React.FC<PinTooltipProps> = ({
   pin,
+  spec,
   state,
   screenX,
   screenY,
@@ -22,7 +24,7 @@ export const PinTooltip: React.FC<PinTooltipProps> = ({
     if (!state || state.mode === 'UNCONFIGURED') {
       return 'MODE: Hi-Z (Unconfigured)';
     }
-    const volts = estimatePinVoltage(state.mode, state.value);
+    const volts = estimatePinVoltageForBoard(state.mode, state.value, spec);
     if (state.mode === 'OUTPUT' || state.mode === 'INPUT' || state.mode === 'INPUT_PULLUP') {
       return `MODE: ${state.mode} | VAL: ${state.value ? 'HIGH' : 'LOW'} (${volts})`;
     }

@@ -1,15 +1,16 @@
 import React from 'react';
 import { Activity, Lock, Pin, RotateCcw, Zap } from 'lucide-react';
 import {
-  getAvailableModes,
-  rawAdcToVolts,
-  rawDacToVolts,
-  voltsToRawDac,
-} from '../data/duePins';
+  BoardSpec,
+  getAvailableModesForBoard,
+  rawAdcToVoltsForBoard,
+} from '../data/boards';
+import { rawDacToVolts, voltsToRawDac } from '../data/duePins';
 import { DuePinDef, PinMode, PinRuntimeState } from '../types/due';
 import { Sparkline } from './Sparkline';
 
 interface PinInspectorProps {
+  spec: BoardSpec;
   pin: DuePinDef | null;
   state?: PinRuntimeState;
   isWatched: boolean;
@@ -34,6 +35,7 @@ const MODE_LABELS: Record<PinMode, string> = {
 };
 
 export const PinInspector: React.FC<PinInspectorProps> = ({
+  spec,
   pin,
   state,
   isWatched,
@@ -53,7 +55,7 @@ export const PinInspector: React.FC<PinInspectorProps> = ({
           <Activity className="w-4 h-4" />
         </div>
         <p className="text-xs font-medium text-slate-600">
-          Click any pin on the Arduino Due to inspect or control
+          Click any pin on the {spec.name} to inspect or control
         </p>
       </section>
     );
@@ -87,7 +89,7 @@ export const PinInspector: React.FC<PinInspectorProps> = ({
     );
   }
 
-  const availableModes = getAvailableModes(pin);
+  const availableModes = getAvailableModesForBoard(pin);
   const mode = state?.mode ?? 'UNCONFIGURED';
   const val = state?.value ?? 0;
 
@@ -182,7 +184,7 @@ export const PinInspector: React.FC<PinInspectorProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                HIGH (3.3V)
+                HIGH ({spec.logicVoltage.toFixed(1)}V)
               </button>
             </div>
 
@@ -244,13 +246,16 @@ export const PinInspector: React.FC<PinInspectorProps> = ({
                 Duty: <strong className="text-slate-900">{((val / 255) * 100).toFixed(1)}%</strong>
               </span>
               <span className="text-slate-500">
-                Est: <strong className="text-emerald-700">{((val / 255) * 3.3).toFixed(2)}V</strong>
+                Est:{' '}
+                <strong className="text-emerald-700">
+                  {((val / 255) * spec.logicVoltage).toFixed(2)}V
+                </strong>
               </span>
             </div>
           </div>
         )}
 
-        {/* 3. DAC Output Mode (12-bit: 0-4095, DAC0/DAC1) */}
+        {/* 3. DAC Output Mode (12-bit: 0-4095, Due DAC0/DAC1) */}
         {mode === 'DAC' && (
           <div className="space-y-3">
             <div className="flex items-center gap-2">
@@ -355,31 +360,37 @@ export const PinInspector: React.FC<PinInspectorProps> = ({
           </div>
         )}
 
-        {/* 5. Analog Input Mode (12-bit: 0-4095) */}
+        {/* 5. Analog Input Mode (10-bit on Uno/Mega, 12-bit on Due) */}
         {mode === 'ANALOG' && (
           <div className="space-y-2.5">
             <div className="flex items-baseline justify-between">
               <div className="text-2xl font-mono font-bold text-slate-900 tabular-nums">
-                {rawAdcToVolts(val).toFixed(2)} <span className="text-sm text-slate-500">V</span>
+                {rawAdcToVoltsForBoard(val, spec).toFixed(2)}{' '}
+                <span className="text-sm text-slate-500">V</span>
               </div>
               <div className="text-xs font-mono text-slate-500 tabular-nums">
-                {val} / 4095
+                {val} / {spec.maxAdc}
               </div>
             </div>
 
             <div className="rounded-lg bg-white border border-slate-200 p-2">
-              <Sparkline values={state?.history ?? []} maxVal={4095} stroke="#F59E0B" />
+              <Sparkline
+                values={state?.history ?? []}
+                maxVal={spec.maxAdc}
+                vRef={spec.logicVoltage}
+                stroke="#F59E0B"
+              />
             </div>
 
             {(() => {
               const hist = state?.history ?? [];
-              const minV = rawAdcToVolts(state?.minRaw ?? val).toFixed(2);
-              const maxV = rawAdcToVolts(state?.maxRaw ?? val).toFixed(2);
+              const minV = rawAdcToVoltsForBoard(state?.minRaw ?? val, spec).toFixed(2);
+              const maxV = rawAdcToVoltsForBoard(state?.maxRaw ?? val, spec).toFixed(2);
               const avgRaw =
                 hist.length > 0
                   ? hist.reduce((sum, n) => sum + n, 0) / hist.length
                   : val;
-              const avgV = rawAdcToVolts(avgRaw).toFixed(2);
+              const avgV = rawAdcToVoltsForBoard(avgRaw, spec).toFixed(2);
               return (
                 <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[11px] tabular-nums">
                   <div className="rounded bg-white border border-slate-200 py-1">

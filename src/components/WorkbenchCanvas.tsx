@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize2, Minus, Plus } from 'lucide-react';
+import { BoardSpec } from '../data/boards';
 import { DuePinDef, OverlayOptions, PinRuntimeState } from '../types/due';
-import { ArduinoDueBoard } from './ArduinoDueBoard';
+import { ArduinoBoard } from './ArduinoBoard';
 import { PinTooltip } from './PinTooltip';
 
 interface WorkbenchCanvasProps {
+  spec: BoardSpec;
   pinStates: Record<string, PinRuntimeState>;
   selectedPinId: string | null;
   watchlist: string[];
@@ -22,6 +24,7 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.5;
 
 export const WorkbenchCanvas: React.FC<WorkbenchCanvasProps> = ({
+  spec,
   pinStates,
   selectedPinId,
   watchlist,
@@ -51,7 +54,6 @@ export const WorkbenchCanvas: React.FC<WorkbenchCanvasProps> = ({
     const el = containerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    // Reserve right panel width (340px on lg+) and bottom console height
     const reservedRight = rect.width >= 1024 ? 344 : 24;
     const reservedBottom = consoleExpanded ? 176 : 52;
     const availW = Math.max(300, rect.width - reservedRight - 48);
@@ -59,22 +61,25 @@ export const WorkbenchCanvas: React.FC<WorkbenchCanvasProps> = ({
 
     const scale = Math.max(
       MIN_ZOOM,
-      Math.min(1.15, Math.min(availW / 1020, availH / 540))
+      Math.min(1.15, Math.min(availW / spec.viewBoxWidth, availH / spec.viewBoxHeight))
     );
     const centerX = (rect.width - reservedRight) / 2;
     const centerY = (rect.height - reservedBottom) / 2;
     setZoom(Number(scale.toFixed(2)));
     setPan({
-      x: Math.round(centerX - (1020 * scale) / 2),
-      y: Math.round(centerY - (540 * scale) / 2),
+      x: Math.round(centerX - (spec.viewBoxWidth * scale) / 2),
+      y: Math.round(centerY - (spec.viewBoxHeight * scale) / 2),
     });
-  }, [consoleExpanded]);
+  }, [consoleExpanded, spec.viewBoxHeight, spec.viewBoxWidth]);
 
   useEffect(() => {
     fitToCenter();
-  }, [fitToCenter]);
+  }, [fitToCenter, spec.id]);
 
-  // Cursor-centered wheel zoom
+  useEffect(() => {
+    setHoveredPin(null);
+  }, [spec.id]);
+
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
       e.preventDefault();
@@ -219,7 +224,8 @@ export const WorkbenchCanvas: React.FC<WorkbenchCanvasProps> = ({
         }}
         className="absolute top-0 left-0 will-change-transform"
       >
-        <ArduinoDueBoard
+        <ArduinoBoard
+          spec={spec}
           pinStates={pinStates}
           selectedPinId={selectedPinId}
           hoveredPinId={hoveredPin?.id ?? null}
@@ -239,6 +245,7 @@ export const WorkbenchCanvas: React.FC<WorkbenchCanvasProps> = ({
       {hoveredPin && tooltipCoords && (
         <PinTooltip
           pin={hoveredPin}
+          spec={spec}
           state={pinStates[hoveredPin.id]}
           screenX={tooltipCoords.x}
           screenY={tooltipCoords.y}
@@ -280,7 +287,6 @@ export const WorkbenchCanvas: React.FC<WorkbenchCanvasProps> = ({
         </button>
       </div>
 
-      {/* Docked Side Panels & Bottom Console passed as children */}
       <div onPointerDown={(e) => e.stopPropagation()}>{children}</div>
     </div>
   );

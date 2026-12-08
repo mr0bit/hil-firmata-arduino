@@ -3,6 +3,7 @@ import React from 'react';
 interface SparklineProps {
   values: number[];
   maxVal?: number;
+  vRef?: number;
   width?: number;
   height?: number;
   stroke?: string;
@@ -12,6 +13,7 @@ interface SparklineProps {
 export const Sparkline: React.FC<SparklineProps> = ({
   values,
   maxVal = 4095,
+  vRef = 3.3,
   width = 264,
   height = 76,
   stroke = '#F59E0B',
@@ -56,8 +58,8 @@ export const Sparkline: React.FC<SparklineProps> = ({
           <line x1={padLeft} y1={padTop} x2={padLeft + innerW} y2={padTop} stroke="#E2E8F0" strokeDasharray="2 2" />
           <line x1={padLeft} y1={padTop + innerH / 2} x2={padLeft + innerW} y2={padTop + innerH / 2} stroke="#E2E8F0" strokeDasharray="2 2" />
           <line x1={padLeft} y1={padTop + innerH} x2={padLeft + innerW} y2={padTop + innerH} stroke="#CBD5E1" />
-          <text x={padLeft - 4} y={padTop + 3} textAnchor="end">3.3V</text>
-          <text x={padLeft - 4} y={padTop + innerH / 2 + 3} textAnchor="end">1.65</text>
+          <text x={padLeft - 4} y={padTop + 3} textAnchor="end">{vRef.toFixed(1)}V</text>
+          <text x={padLeft - 4} y={padTop + innerH / 2 + 3} textAnchor="end">{(vRef / 2).toFixed(2)}</text>
           <text x={padLeft - 4} y={padTop + innerH + 3} textAnchor="end">0V</text>
         </g>
       )}

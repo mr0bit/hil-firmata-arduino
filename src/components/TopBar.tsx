@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Cpu, HelpCircle, Plug, RotateCcw, Unplug } from 'lucide-react';
-import { ConnectionStatus } from '../types/due';
+import { BOARD_LIST, BoardSpec } from '../data/boards';
+import { BoardId, ConnectionStatus } from '../types/due';
 
 interface TopBarProps {
+  boardSpec: BoardSpec;
+  autoDetectedBoardId: BoardId | null;
+  onSelectBoard: (boardId: BoardId) => void;
   connectionStatus: ConnectionStatus;
   portLabel: string;
   firmwareLabel: string;
@@ -17,6 +21,9 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
+  boardSpec,
+  autoDetectedBoardId,
+  onSelectBoard,
   connectionStatus,
   portLabel,
   firmwareLabel,
@@ -60,12 +67,14 @@ export const TopBar: React.FC<TopBarProps> = ({
     }
   })();
 
+  const isAutoMatched = autoDetectedBoardId === boardSpec.id;
+
   return (
-    <header className="sticky top-0 z-30 h-14 w-full bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-3 select-none">
-      {/* Left Group: Brand & Board Identity */}
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="sticky top-0 z-30 h-14 w-full bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-2.5 select-none">
+      {/* Left Group: Brand, Board Selector & Logic Level */}
+      <div className="flex items-center gap-2 min-w-0">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#005C7A] text-white shadow-xs">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#005C7A] text-white shadow-xs shrink-0">
             <Cpu className="w-4 h-4" />
           </span>
           <span className="font-mono font-bold text-sm tracking-tight text-[#0F172A]">
@@ -73,29 +82,55 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </div>
 
-        <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-slate-100 text-slate-600 border border-slate-200">
-          FIRMATA v2.5+
-        </span>
+        <select
+          aria-label="Target Arduino Board"
+          value={boardSpec.id}
+          onChange={(e) => onSelectBoard(e.target.value as BoardId)}
+          disabled={isBusyOrConnected}
+          className="h-8 px-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+        >
+          {BOARD_LIST.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+
+        {isAutoMatched && (
+          <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            AUTO
+          </span>
+        )}
 
         <span
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-amber-50 text-amber-800 border border-amber-200"
-          title="Arduino Due ATSAM3X8E I/O pins are strictly 3.3V tolerant. Never apply 5V to any I/O pin."
+          className={`hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
+            boardSpec.logicVoltage === 3.3
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-sky-50 text-sky-800 border-sky-200'
+          }`}
+          title={
+            boardSpec.logicVoltage === 3.3
+              ? 'Arduino Due I/O pins are strictly 3.3V tolerant.'
+              : `${boardSpec.name} I/O pins operate at 5.0V TTL logic.`
+          }
         >
-          <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
-          3.3V LOGIC ONLY
+          {boardSpec.logicVoltage === 3.3 && (
+            <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+          )}
+          {boardSpec.logicBadge}
         </span>
       </div>
 
       {/* Center Group: Connection Controls */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2">
         {!isBusyOrConnected ? (
           <button
             type="button"
             onClick={onConnect}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#005C7A] hover:bg-[#004a63] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#005C7A] hover:bg-[#004a63] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plug className="w-3.5 h-3.5" />
-            <span>Connect Arduino Due</span>
+            <span>Connect {boardSpec.shortName}</span>
           </button>
         ) : (
           <div className="inline-flex items-center h-8 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden shadow-xs">
@@ -119,13 +154,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           value={baudRate}
           onChange={(e) => onBaudRateChange(Number(e.target.value))}
           disabled={isBusyOrConnected}
-          className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs font-mono text-slate-700 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+          className="hidden sm:block h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs font-mono text-slate-700 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
         >
           <option value={57600}>57600 baud</option>
           <option value={115200}>115200 baud</option>
         </select>
 
-        <div className="hidden md:inline-flex items-center gap-2 h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
+        <div className="hidden md:inline-flex items-center gap-2 h-8 px-2.5 rounded-full bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 whitespace-nowrap">
           <span className={`w-2 h-2 rounded-full ${statusConfig.dotClass}`} />
           <span>{statusConfig.text}</span>
         </div>
@@ -133,7 +168,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenSetupGuide}
-          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-medium transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
         >
           <HelpCircle className="w-3.5 h-3.5 text-[#D95D39]" />
           <span className="hidden sm:inline">Setup Guide</span>
@@ -141,8 +176,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right Group: Utilities & Simulation */}
-      <div className="flex items-center gap-3">
-        <label className="inline-flex items-center gap-2 cursor-pointer">
+      <div className="flex items-center gap-2.5">
+        <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
           <span className="text-xs font-medium text-slate-600">Demo Mode</span>
           <button
             type="button"
